@@ -85,9 +85,13 @@ function mediaUrl(rel) {
 /* ---------- 卡死/龟速/异常暂停 自愈看门狗（每 2 秒巡检一次） ----------
    判定"卡死"看的是数据而不是固定的秒数：只要数据还在陆续到达（哪怕慢网正在读视频头）
    就不算卡死，不去打断它，避免"越救越卡"。
-   ① 缓冲耗尽时：一个字节都没收到(起播 6 秒/其余 12 秒)，或下载速度不到播放所需的一半且持续 20 秒
+   ⓪ 新片源还没出过画面时（进场定位、换段加载）：数据还在到就只管等，不按①②重连——
+      慢网读视频头时缓冲区是空的，速度看着是 0，其实下载正常；这时重连只会丢掉已读的从头再来，
+      网速不够快就永远出不了画面。只有"一个字节都没有"、连续 12 秒没数据、或一直等到上限还没画面才重连
+   ① 缓冲耗尽时：一个字节都没收到(起播 6 秒/其余 12 秒)，或下载速度不到播放所需的一半且持续 15 秒
       → 换一条新连接续播；速度够（哪怕慢）就耐心等，不打断
    ② 30 秒内进度不足 5 秒（龟速/反复停顿） → 同上
+      （①②这类"因为慢"的重连代价不小：要重新读视频头、重新定位，所以两次之间至少隔 3 分钟）
    ③ 播放会话中却处于暂停态 → 自动续播；数据明明就绪却连续 10 秒播不了 → 给手动按钮 */
 let stallTicks = []; /* [{t:墙钟ms, p:播放位置}] 滑动窗口 */
 let pauseRescueTried = 0;
@@ -98,6 +102,11 @@ const STARVE_SLOW_RATE = 0.5;   /* 下载速度（每秒下到多少秒的视频
 const STARVE_SLOW_MS = 15000;   /* 速度一直这么慢持续多久，就换条连接试试 */
 let errRetries = 0;    /* 连续加载出错的次数（恢复播放后清零） */
 let joinPending = false;      /* 正在进场定位（还没出第一帧）：此期间同步逻辑不插手 */
+let awaitFrame = false;       /* 前台播放器换了新片源、这一帧还没出过画面：看门狗这期间只看"数据还到不到" */
+const JOIN_MAX_WAIT_MS = 180000; /* 新片源数据一直在到时最多等多久（还没出画面才重连） */
+let joinWaitMs = JOIN_MAX_WAIT_MS; /* 实际等待上限：连续超时会逐步放宽，出画面后恢复 */
+const SLOW_RELOAD_GAP_MS = 180000; /* 两次"因为慢"的重连之间至少隔这么久 */
+let lastSlowReloadAt = 0;     /* 最近一次"因为慢"重连的时刻（ms），0 表示还没发生过 */
 let firstByteWaitMs = 6000;   /* 起播时"一个字节都没收到"等多久就换连接；连续失败会逐步放宽 */
 let slowSince = 0;             /* 下载速度持续偏慢的起始时刻（ms），0 表示不慢 */
 const bufHist = [];            /* 最近十几秒「巡检时刻 → 已缓冲视频秒数」，用来估下载速度 */
@@ -142,6 +151,21 @@ setInterval(() => {
     const silentFor = now - Math.max(starveStarted, lastDataAt);
     /* 连视频头都还没收到：多半是这条请求挂了（换一条连接通常立刻就有响应） */
     const nothingYet = media.readyState < 1 && now - lastDataAt > firstByteWaitMs;
+    /* ⓪ 新片源还没出过画面：只判断"连接死没死"，不按速度和进度重连（理由见文件上方说明） */
+    if (awaitFrame) {
+      const waited = now - starveStarted;
+      if (nothingYet || silentFor > STARVE_SILENT_MS || waited > joinWaitMs) {
+        if (nothingYet) firstByteWaitMs = Math.min(firstByteWaitMs * 2, 24000); /* 连续失败就放宽，避免反复空等 */
+        if (waited > joinWaitMs) joinWaitMs = Math.min(joinWaitMs * 2, 600000);
+        starveStarted = 0;
+        slowSince = 0;
+        stallTicks = [];
+        recoverStall(media.currentTime);
+      } else {
+        stallTicks = []; /* 等画面期间不计入"30 秒走了多少" */
+      }
+      return;
+    }
     /* 下载速度（每秒下到多少秒的视频），按最近 12 秒的平均值估，免得被一阵一阵的到数据误判；
        不到播放所需的一半、还一直这样 → 这条连接太慢，换一条试试 */
     const bufNow = bufferedTotalSec(media);
@@ -149,8 +173,14 @@ setInterval(() => {
     while (bufHist.length > 1 && now - bufHist[0].t > 12000) bufHist.shift();
     const rate = (bufNow - bufHist[0].sec) / Math.max(1, (now - bufHist[0].t) / 1000);
     if (rate < STARVE_SLOW_RATE) { if (!slowSince) slowSince = now; } else slowSince = 0;
-    if (nothingYet || silentFor > STARVE_SILENT_MS || (slowSince && now - slowSince > STARVE_SLOW_MS)) {
+    const slowTooLong = slowSince && now - slowSince > STARVE_SLOW_MS;
+    if (nothingYet || silentFor > STARVE_SILENT_MS || slowTooLong) {
       if (nothingYet) firstByteWaitMs = Math.min(firstByteWaitMs * 2, 24000); /* 连续失败就放宽，避免反复空等 */
+      if (slowTooLong && !nothingYet && silentFor <= STARVE_SILENT_MS) {
+        /* 只是因为慢：重连本身要重新读视频头、重新定位，刚重连过就先踏实播 */
+        if (now - lastSlowReloadAt < SLOW_RELOAD_GAP_MS) return;
+        lastSlowReloadAt = now;
+      }
       starveStarted = 0;
       slowSince = 0;
       stallTicks = [];
@@ -168,12 +198,15 @@ setInterval(() => {
   const first = stallTicks[0];
   if (now - first.t >= 30000 && p - first.p < 5) {
     stallTicks = [];
+    if (now - lastSlowReloadAt < SLOW_RELOAD_GAP_MS) return; /* 刚因为慢重连过：先踏实播 */
+    lastSlowReloadAt = now;
     recoverStall(p);
   }
 }, 2000);
 function recoverStall(t) {
   const wasJoining = joinPending;
   joinPending = true; /* 重新加载并定位期间位置会短暂归零，同步逻辑先不插手 */
+  awaitFrame = true;
   /* 进场阶段还没出过画面就重连：要回到的是"当前的直播位置"，而不是卡住的位置（此时还是 0） */
   if (wasJoining && liveMode && currentSlot && currentSlot.partDurations) {
     const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
@@ -406,6 +439,7 @@ async function startPlay(slot, opts = {}) {
   queue = [];
   queueIndex = 0;
   joinPending = false;
+  awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
 
   if (slot.audio) {
     /* —— 音频+图片模式（支持精准同步进场） ——
@@ -654,6 +688,7 @@ async function swapToStandby() {
 }
 
 async function playCurrentPart(startAt = 0) {
+  awaitFrame = true; /* 新片源：出画面之前看门狗只看数据到不到 */
   playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
   const url = mediaUrl(queue[queueIndex]);
   if (media.src !== url) {
@@ -664,7 +699,15 @@ async function playCurrentPart(startAt = 0) {
   }
   if (startAt > 0) {
     joinPending = true; /* 定位完成前 currentTime 还停在 0，不能拿它去算"落后多少" */
-    const seekWhenReady = () => { try { media.currentTime = startAt; } catch (e) {} };
+    const seekWhenReady = () => {
+      let target = startAt;
+      /* 落点取"视频头到手那一刻"的直播位置：读视频头花掉的时间不算落后（慢网下能少落后十几秒） */
+      if (liveMode && currentSlot && currentSlot.partDurations) {
+        const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
+        if (loc.idx === queueIndex) target = loc.offset;
+      }
+      try { media.currentTime = target; } catch (e) {}
+    };
     if (media.readyState >= 1) seekWhenReady(); /* 已预载好的播放器不会再触发 loadedmetadata */
     else media.addEventListener("loadedmetadata", seekWhenReady, { once: true });
   }
@@ -674,14 +717,14 @@ async function playCurrentPart(startAt = 0) {
 /* ---------- 直播同步：在不打断播放的前提下向统一进度靠拢（每 2 秒看一次） ----------
    统一进度 = 当前时间 - 开播时刻。进度落后通常是"进场/缓冲花掉的时间"造成的。
    · 落后不超过 LIVE_TOLERANCE 秒：不管（几秒的差距属正常）
-   · 落后较多：只在"要跳过去的位置已经缓冲好"时才往前跳——跳转不会触发加载、不会卡；
-     缓冲不够就先照常播，等缓冲追上来再分几步补上
+   · 落后较多：只在"一步就能追进容差之内、且落点后面已缓冲了足够长的画面"时才往前跳——
+     跳转不会触发加载、不会卡；缓冲追不上（网速不够）就照常播，不硬跳
    · 落后超过 LIVE_HARD_RESYNC 秒（长时间切后台/锁屏/断网）：直接跳到直播位置（允许等加载）
    · 时钟已过本场结尾而画面还没播完：让视频自然播完，不掐断 */
 const LIVE_TOLERANCE = 12;      /* 秒：落后在此以内不做任何调整 */
 const LIVE_HARD_RESYNC = 120;   /* 秒：落后超过它就直接跳到直播位置 */
 const LIVE_JUMP_MIN_GAIN = 6;   /* 秒：一次前跳至少要缩短这么多，太碎的小跳不做 */
-const LIVE_JUMP_EDGE = 2.0;     /* 秒：落点离缓冲区末尾至少留这么多，跳过去立刻够得着 */
+const LIVE_JUMP_RUNWAY = 12;    /* 秒：落点后面至少要有这么多秒已缓冲的画面（跳过去不用再等加载） */
 
 /* 把"本场已播秒数"换算成第几段的第几秒 */
 function locateInQueue(t) {
@@ -716,16 +759,19 @@ function syncToLive(allowPaused) {
   if (behind <= LIVE_TOLERANCE) return;
   if (loc.idx === queueIndex) {
     if (behind > LIVE_HARD_RESYNC) { liveSeekTo(loc.offset); return; }
-    /* 软追赶：在已缓冲的范围里，找"不超过统一进度、离它最近"的落点 */
+    /* 软追赶：在已缓冲的范围里，找"不超过统一进度、离它最近"的落点。
+       只在一步就能追进容差之内、且落点后面已有足够长的缓冲时才跳：
+       慢网上缓冲区常常还落在统一进度后面，这时硬跳只会在缓冲区末尾附近反复起跳、
+       每次都要重新等数据，画面反而出不来——那就照常播，落后太多了解再按上面的规则直接对齐 */
     let best = null;
     try {
       const b = media.buffered;
       for (let i = 0; i < b.length; i++) {
-        const cand = Math.min(loc.offset, b.end(i) - LIVE_JUMP_EDGE);
+        const cand = Math.min(loc.offset, b.end(i) - LIVE_JUMP_RUNWAY);
         if (cand > b.start(i) && cand > media.currentTime + LIVE_JUMP_MIN_GAIN && (best === null || cand > best)) best = cand;
       }
     } catch (e) {}
-    if (best !== null) { try { media.currentTime = best; } catch (e) {} }
+    if (best !== null && loc.offset - best <= LIVE_TOLERANCE) { try { media.currentTime = best; } catch (e) {} }
     return;
   }
   if (loc.idx > queueIndex) {
@@ -801,6 +847,8 @@ function onMediaEvent(el) {
     pauseRescueTried = 0; /* 恢复正常播放：重置救治等级 */
     errRetries = 0;
     joinPending = false; /* 进场定位完成，同步逻辑可以开始工作 */
+    awaitFrame = false;  /* 画面出来了，看门狗恢复正常巡检 */
+    joinWaitMs = JOIN_MAX_WAIT_MS;
     firstByteWaitMs = 6000;
     playerWrap.classList.remove("preload-visual"); /* 正式开场：字幕/光芒/推镜一起启动 */
     if (!currentSlot || !currentSlot.audio) loadStandbyNext(); /* 开播即让后台预载下段 */
@@ -845,6 +893,7 @@ function advanceToNextPart() {
   const old = media;
   media = standbyEl;
   standbyEl = old;
+  awaitFrame = media.readyState < 3; /* 下一段还没加载好：出画面前看门狗只看数据到不到 */
   old.pause();
   media.muted = old.muted;
   media.volume = old.volume;
@@ -856,6 +905,7 @@ function advanceToNextPart() {
 
 function finishSession() {
   joinPending = false;
+  awaitFrame = false;
   prerollOn = false;
   clearInterval(prerollWatchTimer);
   standbyArmedIdx = -1;
