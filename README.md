@@ -7,7 +7,7 @@
 - 所有打开页面的人按同一时间表观看同一视频
 - 页面底部备注反馈邮箱
 
-在线地址：<https://shouyueliang.github.io/>
+在线地址：<https://happyxueyu.github.io/>
 
 ## 使用方法
 
