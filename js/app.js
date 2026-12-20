@@ -1162,15 +1162,18 @@ function tick() {
   counterTick();
 }
 
-/* ---------- 一键添加到手机桌面（安卓 beforeinstallprompt；iOS/微信给指引） ---------- */
+/* ---------- 一键添加到手机桌面（安卓 beforeinstallprompt；iOS/微信给指引） ----------
+   按钮常驻：只要不是从桌面图标（已安装模式）进入就一直显示；
+   点它时浏览器支持一键安装（Edge/Chrome）就直接弹安装框，
+   不支持（华为/百度/微信/iPhone 等）则弹出对应平台的手动添加指引 */
 const installBtn = document.getElementById("install-btn");
 let installPromptEvent = null;
 const standaloneMode = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if (!standaloneMode()) installBtn.hidden = false;
 window.addEventListener("beforeinstallprompt", (e) => {
   if (standaloneMode()) return; /* 已安装过 */
   e.preventDefault();
   installPromptEvent = e;
-  installBtn.hidden = false;
 });
 installBtn.addEventListener("click", async () => {
   if (installPromptEvent) {
