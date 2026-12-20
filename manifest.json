@@ -1,6 +1,6 @@
 {
-  "name": "精进群工具箱测试",
-  "short_name": "精进群工具箱",
+  "name": "工具箱",
+  "short_name": "工具箱",
   "description": "定时自动播放指定视频：早 5:30 与晚 20:00 各播放一遍即停。",
   "lang": "zh-CN",
   "start_url": "./",
