@@ -5,7 +5,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v50";
+const CACHE = "jjq-toolbox-v51";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -52,17 +52,28 @@ function staleWhileRevalidate(request) {
   });
 }
 
-/* 网络优先：先取线上最新的，取不到（断网）才用缓存 */
+/* 网络优先，但最多等 2 秒：GitHub 很慢或连不上时先用缓存里那一份（页面照常马上启动）；
+   线上的新配置取到了仍写进缓存，下一次打开页面就生效。没有缓存（第一次来访）才老老实实等网络 */
+const NET_FIRST_WAIT_MS = 2000;
 function networkFirst(request) {
-  return fetch(request)
-    .then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
-      }
-      return res;
-    })
-    .catch(() => caches.match(request).then((hit) => hit || Response.error()));
+  return caches.match(request).then((hit) => {
+    const net = fetch(request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => null);
+    if (!hit) return net.then((res) => res || Response.error());
+    return new Promise((resolve) => {
+      let done = false;
+      const fin = (r) => { if (!done) { done = true; resolve(r); } };
+      setTimeout(() => fin(hit), NET_FIRST_WAIT_MS); /* 网络太慢：不耽误页面启动 */
+      net.then((res) => fin(res || hit));
+    });
+  });
 }
 /* 澶ф枃浠讹紙瑙嗛/鍥剧墖锛夛細缂撳瓨浼樺厛 */
 function cacheFirst(request) {
