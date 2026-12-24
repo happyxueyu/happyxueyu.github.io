@@ -450,11 +450,11 @@ window.JJQOffline = (function () {
     const n = countDone();
     const done = n.done, mb = n.mb;
     if (!st.ok) return "";
-    if (st.reason === "space") return `手机存储空间不足，视频只存了 ${done}/${st.list.length} 段`;
-    if (st.reason === "saver") return `系统开着省流量模式，视频暂不预存（已存 ${done}/${st.list.length} 段）`;
-    if (st.reason === "wifi") return `非 Wi-Fi 网络下不预存视频（已存 ${done}/${st.list.length} 段）`;
-    if (done >= st.list.length) return `视频已全部存到本机（${done} 段，${mb} MB），到点播放不依赖网络`;
-    return `视频预存中：${done}/${st.list.length} 段（${mb} MB）`;
+    if (st.reason === "space") return `手机存储空间不足，视频只加载了 ${done}/${st.list.length} 段`;
+    if (st.reason === "saver") return `系统开着省流量模式，视频暂不预加载（已加载 ${done}/${st.list.length} 段）`;
+    if (st.reason === "wifi") return `非 Wi-Fi 网络下不预加载视频（已加载 ${done}/${st.list.length} 段）`;
+    if (done >= st.list.length) return "视频预加载完毕";
+    return `视频预加载中：${done}/${st.list.length} 段（${mb} MB）`;
   }
   function emit() {
     if (!st.statusCb) return;
