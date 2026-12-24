@@ -133,6 +133,8 @@ window.JJQReport = (function () {
         send(`h-${day()}-${minute()}`);
       } catch (e) { /* 忽略 */ }
     },
+    /* 正在用某个来源播放（每 5 分钟最多记一次）：后台页用来看"最近这段时间大家在走哪条线路" */
+    using(source) { try { if (source) once(`s-${day()}-${bucket5()}-${source}`); } catch (e) { /* 忽略 */ } },
     /* 一段视频开始播：source = local（本机副本）| cloud（外部存储）| github（本站）。
        走网络的那一段按大小档位记账，后台页用来估算流量 */
     segment(slot, source, key) {

@@ -19,6 +19,7 @@ window.JJQOffline = (function () {
   const STALL_MS = 40000;                 /* 一块数据这么久没有动静：放弃这次，稍后重试 */
   const MAX_URLS = 4;                     /* 同时放在内存里的副本份数（当前段、下一段、待机片头…） */
   const NOPLAY_KEY = "jjq_offline_noplay"; /* 这台设备最近一次"播不了本机副本"的时刻 */
+  const HAS_KEY = "jjq_offline_has";     /* 这台设备存过视频：模块还没初始化时也能据此先等一等，争取用上本机副本 */
 
   const st = {
     enabled: false, ok: false, reason: "", opts: {},
@@ -43,6 +44,7 @@ window.JJQOffline = (function () {
     try { return new URL(rel, location.origin + "/").pathname.replace(/^\/+/, ""); } catch (e) { return String(rel); }
   }
   function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  function markHas() { try { localStorage.setItem(HAS_KEY, "1"); } catch (e) { /* 忽略 */ } }
   function inUse(url) {
     try {
       return Array.prototype.some.call(document.querySelectorAll("video,audio"), (el) => el.src === url || el.currentSrc === url);
@@ -279,6 +281,7 @@ window.JJQOffline = (function () {
     }
     if (!st.enabled || !st.ok) return "fatal";
     m.done = 1;
+    markHas();
     st.files.set(it.key, m);
     try { await saveMeta(m); } catch (e) { /* 忽略 */ }
     if (!st.persisted) {
@@ -344,7 +347,13 @@ window.JJQOffline = (function () {
   }
   /* 某段视频该用哪个地址：本机有存好的副本就给副本地址，否则给网络地址。
      读副本最多等 2.5 秒，超时就走网络 —— 绝不因为这件事耽误播放 */
-  /* 模块还在启动：最多等这么久让它确认完（准点打开页面时，别本机有副本却去走网络） */
+  /* 等模块初始化完（配置文件还在路上、还没轮到初始化时也等），太久就不等了。
+     开播后才打开页面的人靠它用上本机副本；超时或出任何问题都照常走网络 */
+  async function whenReady() {
+    const t0 = Date.now();
+    while (!st.initAt && Date.now() - t0 < 3000) await settle(250);
+    if (st.initAt && !st.settled) await settle(2500);
+  }
   function settle(ms) {
     return new Promise((resolve) => {
       const tm = setTimeout(resolve, ms);
@@ -511,6 +520,7 @@ window.JJQOffline = (function () {
         st.files.set(r.key, m);
       }
       st.ok = true;
+      if (countDone().done > 0) markHas();
       emit();
       window.addEventListener("online", wake);
       window.addEventListener("offline", wake);
@@ -529,6 +539,7 @@ window.JJQOffline = (function () {
 
   async function init(cfg, probe, urls, n) {
     st.initAt = Date.now();
+    st.settled = false; /* 从这一刻到初始化结束：来问"该用哪个地址"的先等一等（见 settle） */
     try {
       await initInner(cfg, probe, urls, n);
     } finally {
@@ -547,6 +558,8 @@ window.JJQOffline = (function () {
     init,
     /* 还在确认"本机有没有存好的副本”（最多算 2.5 秒）：这时页面先别急着联网预载片头 */
     busy() { return st.enabled && !st.settled && Date.now() - st.initAt < 2500; },
+    expectLocal() { try { return localStorage.getItem(HAS_KEY) === "1"; } catch (e) { return false; } },
+    whenReady,
     sourceFor,
     sourceSync,
     markBad,

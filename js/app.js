@@ -142,6 +142,13 @@ function isAppleMobile() {
   return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 function sourceName(i) { return VIDEO_BASE[i] ? "cloud" : "github"; }
+/* 这一段真的播起来了才给后台记账，而且以"实际在播的地址"为准：中途自动换过线路的话，记换过之后的那条 */
+function noteSegmentSrc() {
+  const u = media.currentSrc || media.src || "";
+  if (!u || u === reportedSrc || !currentSlot || currentSlot.audio || !window.JJQReport) return;
+  reportedSrc = u;
+  JJQReport.segment(currentSlot.id, offlineIsBlob(media) ? "local" : sourceName(srcIdx), queue[queueIndex] || "");
+}
 function videoUrl(rel, idx) {
   if (/^https?:\/\//i.test(rel)) return rel;
   const base = VIDEO_BASE[idx == null ? srcIdx : idx] || "";
@@ -189,6 +196,8 @@ const STARVE_SLOW_MS = 15000;   /* 速度一直这么慢持续多久，就换条
 let errRetries = 0;    /* 连续加载出错的次数（恢复播放后清零） */
 let joinPending = false;      /* 正在进场定位（还没出第一帧）：此期间同步逻辑不插手 */
 let awaitFrame = false;       /* 前台播放器换了新片源、这一帧还没出过画面：看门狗这期间只看"数据还到不到" */
+let pickingSource = false;    /* 正在等预下载模块挑片源：看门狗、同步逻辑、出错处理这期间都不插手 */
+let reportedSrc = "";         /* 已经记过账的片源地址：每一段只在真正播起来时记一次 */
 const JOIN_MAX_WAIT_MS = 180000; /* 新片源数据一直在到时最多等多久（还没出画面才重连） */
 let joinWaitMs = JOIN_MAX_WAIT_MS; /* 实际等待上限：连续超时会逐步放宽，出画面后恢复 */
 const SLOW_RELOAD_GAP_MS = 180000; /* 两次"因为慢"的重连之间至少隔这么久 */
@@ -220,6 +229,7 @@ function bufferedTotalSec(el) {
 }
 setInterval(() => {
   if (!playing) { stallTicks = []; pauseRescueTried = 0; starveStarted = 0; slowSince = 0; return; }
+  if (pickingSource) return;
   if (!media.src || media.ended) { stallTicks = []; starveStarted = 0; return; }
   /* ③ 异常暂停：播放会话中不应长时间处于暂停态 */
   if (media.paused) {
@@ -281,10 +291,13 @@ setInterval(() => {
   }
   /* ② 30 秒只走了不到 5 秒：龟速/反复停顿，换连接 */
   const p = media.currentTime;
-  stallTicks.push({ t: now, p });
+  const src = media.currentSrc || media.src || "";
+  stallTicks.push({ t: now, p, el: media, src });
   while (stallTicks.length && now - stallTicks[0].t > 30500) stallTicks.shift();
   const first = stallTicks[0];
-  if (now - first.t >= 30000 && p - first.p < 5) {
+  /* 只和"同一个播放器、同一个片源"里的位置比：刚换到下一段时位置从头算，拿它跟上一段比会误判成卡住
+     （原来每换完一段都会白白重连一次） */
+  if (first && first.el === media && first.src === src && now - first.t >= 30000 && p - first.p < 5) {
     stallTicks = [];
     if (now - lastSlowReloadAt < SLOW_RELOAD_GAP_MS) return; /* 刚因为慢重连过：先踏实播 */
     lastSlowReloadAt = now;
@@ -528,6 +541,7 @@ async function startPlay(slot, opts = {}) {
   if (!opts.test) markPlayed(slot);
   joinStartedAt = Date.now();
   firstFrameReported = false;
+  reportedSrc = "";
   if (!opts.test && window.JJQReport) JJQReport.joined(slot.id);
   setSlotState(slot, "播放中");
   playerState.classList.add("playing");
@@ -723,6 +737,7 @@ function handoverToStandby() {
   media.muted = wasMuted;
   setFrontEl(media);
   queueIndex += 1;
+  noteSegmentSrc(); /* 预滚交接：新段可能不等出画面事件，这里补记 */
   playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
   applyStripLayout();
   loadStandbyNext();
@@ -795,6 +810,14 @@ async function playCurrentPart(startAt = 0) {
   awaitFrame = true; /* 新片源：出画面之前看门狗只看数据到不到 */
   playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
   const rel = queue[queueIndex];
+  /* 这台手机存过视频：先等预下载模块确认完本机副本（最多几秒），开播后才打开页面的人片头也能直接用本机副本；
+     没存过的全新访客不等，照旧立刻在线播放 */
+  if (window.JJQOffline && JJQOffline.expectLocal()) {
+    pickingSource = true;
+    try { await JJQOffline.whenReady(); } catch (e) { /* 照常走网络 */ }
+    pickingSource = false;
+    if (!playing || queue[queueIndex] !== rel) return; /* 等待期间场次变了 */
+  }
   /* 待机时预载片头就出错了（比如首选来源连不上）：先换个来源 */
   if (media.error && media.error.code !== 1 && !offlineIsBlob(media) && media.src === videoUrl(rel)) switchSource();
   let url = videoUrl(rel);
@@ -803,7 +826,6 @@ async function playCurrentPart(startAt = 0) {
     try { url = await JJQOffline.sourceFor(rel, url); } catch (e) { url = videoUrl(rel); }
   }
   if (queue[queueIndex] !== rel) return; /* 等待期间场次已变化 */
-  if (window.JJQReport && currentSlot) JJQReport.segment(currentSlot.id, url.indexOf("blob:") === 0 ? "local" : sourceName(srcIdx), rel);
   const same = media.src === url;
   if (!same || media.error) {
     lastDataAt = Date.now();
@@ -866,7 +888,7 @@ function liveSeekTo(offset) {
 function syncToLive(allowPaused) {
   if (!playing || !liveMode || !currentSlot || currentSlot.audio) return;
   if (!queue.length || !currentSlot.partDurations) return;
-  if (prerollOn || joinPending || media.seeking || media.ended) return; /* 正在交接/进场定位/跳转/已到段尾：不去插手 */
+  if (prerollOn || pickingSource || joinPending || media.seeking || media.ended) return; /* 正在挑片源/交接/进场定位/跳转/已到段尾：不去插手 */
   if (media.paused && !allowPaused) return;
   const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
   if (loc.idx >= queue.length) return; /* 时钟已过结尾：让画面自然播完 */
@@ -966,6 +988,7 @@ function onMediaEvent(el) {
     joinWaitMs = JOIN_MAX_WAIT_MS;
     firstByteWaitMs = 6000;
     emptyReloads = 0;
+    noteSegmentSrc(); /* 出画面了：这一段按实际在播的地址记账 */
     if (joinStartedAt && !firstFrameReported) { /* 第一次出画面：记一下用了多久 */
       firstFrameReported = true;
       if (window.JJQReport) JJQReport.firstFrame(Date.now() - joinStartedAt, offlineIsBlob(el));
@@ -993,7 +1016,7 @@ function onMediaEvent(el) {
       }
       return;
     }
-    if (!playing || code === 1) return; /* MEDIA_ERR_ABORTED：我们自己换源造成的，不算错 */
+    if (!playing || code === 1 || pickingSource) return; /* MEDIA_ERR_ABORTED：我们自己换源造成的，不算错；正在挑片源时旧连接出错的也不管 */
     const fromLocal = offlineIsBlob(el) && !!window.JJQOffline;
     if (fromLocal) { /* 本机副本播放出错：删掉重存，这一段改走网络 */
       JJQOffline.markBad(queue[queueIndex] || "");
@@ -1510,7 +1533,12 @@ function showToast(message, type = "info", duration = 2600) {
 /* ---------- 观看情况上报（心跳、下载速度；见 js/report.js，失败不影响播放） ---------- */
 if (window.JJQReport) {
   JJQReport.page();
-  setInterval(() => { if (playing && !media.paused) JJQReport.heartbeat(); }, 30000);
+  setInterval(() => {
+    if (!playing || media.paused) return;
+    JJQReport.heartbeat();
+    /* 每 5 分钟记一次"这时在用哪个来源"（一段视频十来分钟，只在开头记会漏掉后面几分钟） */
+    if (!currentSlot || !currentSlot.audio) JJQReport.using(offlineIsBlob(media) ? "local" : sourceName(srcIdx));
+  }, 30000);
   setInterval(() => { if (window.JJQOffline) JJQReport.speed(JJQOffline.speedKB()); }, 30000);
 }
 
