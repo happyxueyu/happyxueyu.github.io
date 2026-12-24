@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>后台管理 · 精进群工具箱</title>
+  <title>后台管理 · 工具箱</title>
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -12,6 +12,13 @@
   <main class="admin-page">
     <h1>定时播放 · 后台管理</h1>
     <p class="muted small">修改保存后，GitHub Pages 约 1~2 分钟自动重建生效，所有访客将按新时间表播放。</p>
+
+    <!-- 实时监控（不需要凭证，打开就能看） -->
+    <section class="admin-card" id="monitor-card">
+      <h2>实时监控 <span class="small muted" id="mon-updated"></span></h2>
+      <p class="muted small">数据来自观众页面上报的计数：实时部分每 20 秒刷新，流量估算每 5 分钟更新，都是估算值。</p>
+      <div id="monitor"></div>
+    </section>
 
     <!-- 令牌（仅在尚未配置时显示） -->
     <section class="admin-card" id="token-card" hidden>
@@ -53,6 +60,7 @@
   </main>
 
   <div id="toast-container"></div>
+  <script src="js/monitor.js"></script>
   <script src="js/admin.js"></script>
 </body>
 </html>

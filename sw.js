@@ -5,7 +5,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v48";
+const CACHE = "jjq-toolbox-v49";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -15,6 +15,9 @@ const PRECACHE = [
   "./icons/icon-512.png",
   "./css/style.css",
   "./js/app.js",
+  "./js/offline.js",
+  "./js/report.js",
+  "./js/monitor.js",
   "./js/admin.js",
 ];
 
@@ -49,6 +52,18 @@ function staleWhileRevalidate(request) {
   });
 }
 
+/* 网络优先：先取线上最新的，取不到（断网）才用缓存 */
+function networkFirst(request) {
+  return fetch(request)
+    .then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {});
+      }
+      return res;
+    })
+    .catch(() => caches.match(request).then((hit) => hit || Response.error()));
+}
 /* 澶ф枃浠讹紙瑙嗛/鍥剧墖锛夛細缂撳瓨浼樺厛 */
 function cacheFirst(request) {
   return caches.match(request, { ignoreSearch: true }).then((hit) => {
@@ -78,7 +93,8 @@ self.addEventListener("fetch", (e) => {
     url.pathname === "./" || url.pathname === "/";
 
   if (isDocLike) {
-    e.respondWith(staleWhileRevalidate(e.request));
+    /* config.json 是总开关（场次、预下载开关都在里面）：永远先取线上最新的，取不到才用缓存 */
+    e.respondWith(/\/config\.json$/.test(url.pathname) ? networkFirst(e.request) : staleWhileRevalidate(e.request));
   } else {
     e.respondWith(cacheFirst(e.request).catch(() => {
       if (e.request.mode === "navigate") return caches.match("./index.html");

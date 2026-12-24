@@ -29,6 +29,7 @@ let token = "";
 let tokenOK = false;
 let editing = [];
 let rawById = {}; /* 保留配置中的原始字段（partDurations/durationSec/audio/scenes 等） */
+let rawTop = {}; /* 配置里除场次以外的其它设置（预下载开关、视频来源等）：保存时原样带上 */
 
 /* ---------- GitHub API ---------- */
 async function api(path, opts = {}) {
@@ -97,6 +98,8 @@ async function loadConfig() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const cfg = await r.json();
     graceInput.value = cfg.graceMin || 15;
+    rawTop = {};
+    Object.keys(cfg).forEach((k) => { if (k !== "graceMin" && k !== "schedule") rawTop[k] = cfg[k]; });
     rawById = {};
     (cfg.schedule || []).forEach((s) => { rawById[s.id] = s; });
     editing = (cfg.schedule || []).map((s, i) => ({
@@ -178,7 +181,7 @@ btnSave.addEventListener("click", async () => {
   if (!schedule.length) { showToast("至少要有一场，且填了视频地址", "error"); return; }
   schedule.sort((a, b) => a.time.localeCompare(b.time));
 
-  const cfg = { graceMin: Math.max(1, Number(graceInput.value) || 15), schedule };
+  const cfg = { ...rawTop, graceMin: Math.max(1, Number(graceInput.value) || 15), schedule };
   const content = JSON.stringify(cfg, null, 2) + "\n";
 
   btnSave.disabled = true;

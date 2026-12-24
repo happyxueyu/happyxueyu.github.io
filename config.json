@@ -1,5 +1,7 @@
 {
   "graceMin": 15,
+  "offline": { "enabled": true, "wifiOnly": false },
+  "videoBase": ["https://jjq-toolbox-video-1577125717.cos.ap-guangzhou.myqcloud.com/", ""],
   "schedule": [
     {
       "id": "am",

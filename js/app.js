@@ -77,9 +77,95 @@ let currentBgKey = "";             // 当前背景段标识
 let frontBg = bgSc;                // 背景交叉淡入的前层
 let soloMode = false;              // 当前背景段是否为整幅场景（片头/结尾，无字幕条）
 
-/* ---------- 媒体地址：一律取本站（GitHub Pages），不切换线路 ---------- */
+/* ---------- 媒体地址：本站（GitHub Pages）上的相对路径换成完整地址；外部存储线路见下方 VIDEO_BASE ---------- */
 function mediaUrl(rel) {
   return new URL(rel, location.origin + "/").href;
+}
+
+/* ---------- 视频预下载（本机副本，实现见 js/offline.js） ---------- */
+const offlineHint = document.getElementById("offline-hint");
+let standbyRel = "";      /* 后台播放器当前预载的是哪一段 */
+let offlinePreRel = "";   /* 待机画面已处理过的片头（避免每秒重复处理） */
+let offlineStoredReported = false; /* "已全部存好"只上报一次 */
+function offlineIsBlob(el) { return !!el && String(el.currentSrc || el.src || "").indexOf("blob:") === 0; }
+/* 预下载模块问"前台现在什么情况"时用它回答：正在在线播放且缓冲不多时，后台下载要让路 */
+function offlineProbe() {
+  return {
+    playing: playing && !!(currentSlot && !currentSlot.audio),
+    paused: media.paused,
+    local: offlineIsBlob(media),
+    ahead: bufferAheadOf(media),
+    cur: playing && queue.length ? queue[queueIndex] : "",
+    /* 后台播放器正在联网预载下一段（还没载完）：带宽先给它 */
+    sbBusy: !!standbyEl && standbyEl !== media && !!standbyEl.src && !offlineIsBlob(standbyEl)
+      && isFinite(standbyEl.duration) && standbyEl.duration - bufferedTotalSec(standbyEl) > 2,
+  };
+}
+if (window.JJQOffline) {
+  let offlineDoneSeen = -1; /* 上次看到"已存好"的段数：变了就让待机画面重新考虑用副本 */
+  let offlineDoneStart = -1; /* 打开页面时已经存好的段数：这次打开才从没存全变成存全，才算"这台设备今天存好了" */
+  JJQOffline.onStatus((text, info) => {
+    if (offlineHint) {
+      offlineHint.textContent = text;
+      offlineHint.hidden = !text;
+    }
+    if (info && info.total > 0) {
+      if (offlineDoneStart < 0) offlineDoneStart = info.done;
+      if (offlineDoneStart < info.total && info.done >= info.total && !offlineStoredReported) {
+        offlineStoredReported = true;
+        if (window.JJQReport) JJQReport.storedAll();
+      }
+    }
+    if (info && info.done !== offlineDoneSeen && video.dataset.pre !== "local") {
+      offlineDoneSeen = info.done;
+      offlinePreRel = "";
+    }
+  });
+  JJQOffline.onEvent((e) => { /* 给后台监控记账用 */
+    if (!window.JJQReport) return;
+    if (e.type === "file") JJQReport.stored(e.key, sourceName(e.src || 0)); /* 从哪个来源存的，就记到哪个来源的流量上 */
+    else if (e.type === "blocked") JJQReport.blocked(e.reason);
+  });
+}
+
+/* ---------- 视频来源：可以配几个"仓库地址"，按顺序优先，前一个出问题自动换下一个 ----------
+   config.json:  "videoBase": ["https://外部存储地址/", ""]
+   只有写成"相对路径"的视频（如 test-media/am-1.mp4）会套用这些地址；空串 "" 表示本站（GitHub Pages），
+   要放在最后当兜底。图片等其它文件始终用本站的 */
+let VIDEO_BASE = [""];
+let srcIdx = 0;        /* 当前页面在用第几个来源 */
+let emptyReloads = 0;  /* 在线播放时连续几次"一个字节都没收到"的重连 */
+let joinStartedAt = 0; /* 这一场开始装载的时刻：用来算"多久出画面" */
+let firstFrameReported = false;
+const VSRC_KEY = "jjq_vsrc";
+function isAppleMobile() {
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function sourceName(i) { return VIDEO_BASE[i] ? "cloud" : "github"; }
+function videoUrl(rel, idx) {
+  if (/^https?:\/\//i.test(rel)) return rel;
+  const base = VIDEO_BASE[idx == null ? srcIdx : idx] || "";
+  return base ? base.replace(/\/+$/, "") + "/" + rel : mediaUrl(rel);
+}
+function initVideoBase(cfg) {
+  const list = (cfg && Array.isArray(cfg.videoBase) && cfg.videoBase.length) ? cfg.videoBase.filter((b) => typeof b === "string") : [""];
+  VIDEO_BASE = list.length ? list : [""];
+  srcIdx = 0;
+  /* 苹果手机自带的浏览器不认外部存储默认地址的视频（会被当成下载）：在线播放直接用本站，预存不受影响 */
+  if (isAppleMobile()) srcIdx = VIDEO_BASE.length - 1;
+  try {
+    const saved = JSON.parse(localStorage.getItem(VSRC_KEY) || "null");
+    if (saved && Date.now() - saved.t < 30 * 60000 && saved.i < VIDEO_BASE.length) srcIdx = Math.max(srcIdx, saved.i); /* 半小时内沿用上次换到的来源 */
+  } catch (e) { /* 忽略 */ }
+}
+/* 换到下一个来源（已是最后一个就换不了）。这台设备半小时内打开页面也先用换到的那个 */
+function switchSource() {
+  if (srcIdx >= VIDEO_BASE.length - 1) return false;
+  srcIdx += 1;
+  try { localStorage.setItem(VSRC_KEY, JSON.stringify({ i: srcIdx, t: Date.now() })); } catch (e) { /* 忽略 */ }
+  showToast("已自动切换到备用线路", "info", 3000);
+  if (window.JJQReport) JJQReport.event("switch");
+  return true;
 }
 
 /* ---------- 卡死/龟速/异常暂停 自愈看门狗（每 2 秒巡检一次） ----------
@@ -160,6 +246,7 @@ setInterval(() => {
         starveStarted = 0;
         slowSince = 0;
         stallTicks = [];
+        if (window.JJQReport) JJQReport.event("stall");
         recoverStall(media.currentTime);
       } else {
         stallTicks = []; /* 等画面期间不计入"30 秒走了多少" */
@@ -184,6 +271,7 @@ setInterval(() => {
       starveStarted = 0;
       slowSince = 0;
       stallTicks = [];
+      if (window.JJQReport) JJQReport.event("stall");
       recoverStall(media.currentTime);
       return;
     }
@@ -219,7 +307,12 @@ function recoverStall(t) {
   try { standbyEl.pause(); } catch (e) {}
   freezeStripFrame(media); /* 垫住字幕条，重连期间画面完整 */
   /* 原地址重连：只走本站（GitHub），不换线、不带防缓存参数 */
-  const url = mediaUrl(queue[queueIndex] || (currentSlot && currentSlot.videos && currentSlot.videos[0]) || "");
+  const rel = queue[queueIndex] || (currentSlot && currentSlot.videos && currentSlot.videos[0]) || "";
+  /* 在线播放时连着两次"一个字节都没收到"：多半是这个来源出了问题，换下一个来源 */
+  if (!offlineIsBlob(media) && media.readyState < 1 && ++emptyReloads >= 2 && switchSource()) emptyReloads = 0;
+  /* 本机副本没出过问题就还用副本，出过问题（或本来就在线播放）就还走网络 */
+  const url = window.JJQOffline ? JJQOffline.sourceSync(rel, videoUrl(rel)) : videoUrl(rel);
+  if (window.JJQReport) JJQReport.event("reload");
   lastDataAt = Date.now(); /* 重新计时：从这次重连算起，看数据还到不到 */
   starveStarted = 0;
   bufHist.length = 0;
@@ -433,11 +526,15 @@ async function startPlay(slot, opts = {}) {
   liveMode = !!opts.live;
   sessionStartMs = opts.live ? slotDate(slot).getTime() : Date.now();
   if (!opts.test) markPlayed(slot);
+  joinStartedAt = Date.now();
+  firstFrameReported = false;
+  if (!opts.test && window.JJQReport) JJQReport.joined(slot.id);
   setSlotState(slot, "播放中");
   playerState.classList.add("playing");
   playerWrap.classList.add("playing");
   queue = [];
   queueIndex = 0;
+  video.dataset.pre = ""; /* 待机画面"用副本"的标记作废 */
   joinPending = false;
   awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
 
@@ -582,23 +679,30 @@ function loadStandbyNext(force = false) {
     if (remaining > 30 && bufferAheadOf(media) < 15) return;
   }
   standbyArmedIdx = queueIndex;
-  const url = mediaUrl(next);
-  if (standbyEl.src !== url) {
-    standbyEl.muted = media.muted;
-    standbyEl.volume = media.volume;
-    standbyEl.src = next; /* preload=auto，自动加载首帧待命 */
-    /* 管道预热：加载完成后静音播一瞬立即暂停，解码器/音频通道进入热备，
-       真正换轨时零冷启动，消除最后几十毫秒顿挫 */
-    standbyEl.addEventListener("canplaythrough", () => {
-      const wasMuted = standbyEl.muted;
-      standbyEl.muted = true;
-      standbyEl.play().then(() => {
-        standbyEl.pause();
-        standbyEl.currentTime = 0;
-        standbyEl.muted = wasMuted;
-      }).catch(() => { standbyEl.muted = wasMuted; });
-    }, { once: true });
-  }
+  /* 用哪个地址预载是异步决定的（要先看本机有没有存好的副本）：回来时情况变了就不装 */
+  const arm = (url) => {
+    if (!playing || standbyArmedIdx !== queueIndex || queue[queueIndex + 1] !== next) return;
+    if (standbyEl.src !== url) {
+      standbyEl.muted = media.muted;
+      standbyEl.volume = media.volume;
+      standbyRel = next;
+      standbyEl.src = url; /* preload=auto，自动加载首帧待命（本机有副本时是副本地址） */
+      /* 管道预热：加载完成后静音播一瞬立即暂停，解码器/音频通道进入热备，
+         真正换轨时零冷启动，消除最后几十毫秒顿挫 */
+      standbyEl.addEventListener("canplaythrough", () => {
+        const wasMuted = standbyEl.muted;
+        standbyEl.muted = true;
+        standbyEl.play().then(() => {
+          standbyEl.pause();
+          standbyEl.currentTime = 0;
+          standbyEl.muted = wasMuted;
+        }).catch(() => { standbyEl.muted = wasMuted; });
+      }, { once: true });
+    }
+  };
+  const net = videoUrl(next);
+  if (window.JJQOffline) JJQOffline.sourceFor(next, net).then(arm, () => arm(net));
+  else arm(net);
 }
 /* ---------- 衔接预滚 + 首帧交接 ----------
    新段提前 ~0.4s 静音起播，等它真正"渲染出画面"（requestVideoFrameCallback，
@@ -690,12 +794,23 @@ async function swapToStandby() {
 async function playCurrentPart(startAt = 0) {
   awaitFrame = true; /* 新片源：出画面之前看门狗只看数据到不到 */
   playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
-  const url = mediaUrl(queue[queueIndex]);
-  if (media.src !== url) {
+  const rel = queue[queueIndex];
+  /* 待机时预载片头就出错了（比如首选来源连不上）：先换个来源 */
+  if (media.error && media.error.code !== 1 && !offlineIsBlob(media) && media.src === videoUrl(rel)) switchSource();
+  let url = videoUrl(rel);
+  /* 本机已存好这一段：用本机副本播放（不走网络）。这一步出任何问题都照常走网络 */
+  if (window.JJQOffline) {
+    try { url = await JJQOffline.sourceFor(rel, url); } catch (e) { url = videoUrl(rel); }
+  }
+  if (queue[queueIndex] !== rel) return; /* 等待期间场次已变化 */
+  if (window.JJQReport && currentSlot) JJQReport.segment(currentSlot.id, url.indexOf("blob:") === 0 ? "local" : sourceName(srcIdx), rel);
+  const same = media.src === url;
+  if (!same || media.error) {
     lastDataAt = Date.now();
     starveStarted = 0;
     bufHist.length = 0;
-    media.src = queue[queueIndex]; /* 已预载则不重载 */
+    media.src = url; /* 已预载则不重载 */
+    if (same) media.load(); /* 地址没变、但上一次加载出了错（待机时预载失败）：强制重新加载，否则会一直卡在出错状态 */
   }
   if (startAt > 0) {
     joinPending = true; /* 定位完成前 currentTime 还停在 0，不能拿它去算"落后多少" */
@@ -850,6 +965,11 @@ function onMediaEvent(el) {
     awaitFrame = false;  /* 画面出来了，看门狗恢复正常巡检 */
     joinWaitMs = JOIN_MAX_WAIT_MS;
     firstByteWaitMs = 6000;
+    emptyReloads = 0;
+    if (joinStartedAt && !firstFrameReported) { /* 第一次出画面：记一下用了多久 */
+      firstFrameReported = true;
+      if (window.JJQReport) JJQReport.firstFrame(Date.now() - joinStartedAt, offlineIsBlob(el));
+    }
     playerWrap.classList.remove("preload-visual"); /* 正式开场：字幕/光芒/推镜一起启动 */
     if (!currentSlot || !currentSlot.audio) loadStandbyNext(); /* 开播即让后台预载下段 */
   });
@@ -865,15 +985,28 @@ function onMediaEvent(el) {
     const code = el.error ? el.error.code : 0;
     if (el !== media) {
       /* 待命播放器预载失败：清掉，稍后重新预载 */
-      if (code !== 1) { standbyArmedIdx = -1; try { el.removeAttribute("src"); el.load(); } catch (e) {} }
+      if (code !== 1) {
+        standbyArmedIdx = -1;
+        if (offlineIsBlob(el) && window.JJQOffline) { JJQOffline.markBad(standbyRel); if (window.JJQReport) JJQReport.event("localbad"); } /* 本机副本有问题：删掉重存，这段改走网络 */
+        else switchSource(); /* 在线预载出错：换个来源再预载 */
+        try { el.removeAttribute("src"); el.load(); } catch (e) {}
+      }
       return;
     }
     if (!playing || code === 1) return; /* MEDIA_ERR_ABORTED：我们自己换源造成的，不算错 */
+    const fromLocal = offlineIsBlob(el) && !!window.JJQOffline;
+    if (fromLocal) { /* 本机副本播放出错：删掉重存，这一段改走网络 */
+      JJQOffline.markBad(queue[queueIndex] || "");
+      if (window.JJQReport) JJQReport.event("localbad");
+    } else {
+      emptyReloads = 0;
+      switchSource(); /* 在线播放出错（连不上、不支持等）：换个来源 */
+    }
     errRetries += 1;
     lastDataAt = Date.now(); /* 这次重连交给这里处理，看门狗先别插手 */
     if (errRetries > 8) { setBuffering(false); startBtn.hidden = false; return; }
     const at = el.currentTime;
-    showToast("网络中断，正在重连续播", "info", 2500);
+    showToast(fromLocal ? "本机视频异常，已改为在线播放" : "网络中断，正在重连续播", "info", 2500);
     setTimeout(() => { if (playing && media === el) recoverStall(at); }, 1500);
   });
 }
@@ -912,6 +1045,7 @@ function finishSession() {
   clearStripFreeze();
   applyStripLayout();
   if (currentSlot) finishedToday.add(finishKey(currentSlot));
+  if (currentSlot && window.JJQReport && (Date.now() - sessionStartMs) / 1000 >= sessionDurationSec(currentSlot) - 5) JJQReport.finished(currentSlot.id);
   playing = false;
   liveMode = false;
   currentSlot = null;
@@ -1140,8 +1274,19 @@ function updateUI() {
       const url = new URL(next.slot.audio, location.href).href;
       if (video.src !== url) video.src = next.slot.audio; /* 预载下一场音频（经视频元素） */
     } else if (next.slot.videos && next.slot.videos.length) {
-      const url = new URL(next.slot.videos[0], location.href).href;
-      if (video.src !== url) video.src = next.slot.videos[0];
+      const rel = next.slot.videos[0];
+      const url = videoUrl(rel);
+      /* 本机已存好片头：待机画面直接用副本（不耗流量）；没存好则照旧在线预载 */
+      if (offlinePreRel !== rel) {
+        offlinePreRel = rel;
+        video.dataset.pre = "";
+        if (window.JJQOffline) {
+          JJQOffline.sourceFor(rel, url).then((u) => {
+            if (u.indexOf("blob:") === 0 && offlinePreRel === rel && !playing) { video.dataset.pre = "local"; video.src = u; }
+          }).catch(() => {});
+        }
+      }
+      if (video.dataset.pre !== "local" && video.src !== url && !(window.JJQOffline && JJQOffline.busy())) video.src = url;
     }
   }
 }
@@ -1263,6 +1408,8 @@ fetch(new Request("config.json", { cache: "no-store" }))
     if (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length) {
       SCHEDULE = cfg.schedule;
       GRACE_MIN = typeof cfg.graceMin === "number" && cfg.graceMin > 0 ? cfg.graceMin : DEFAULT_GRACE_MIN;
+      initVideoBase(cfg);
+      if (window.JJQOffline) JJQOffline.init(cfg, offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
     }
   })
   .catch(() => { /* 离线或缺失：使用默认 */ })
@@ -1358,6 +1505,13 @@ function showToast(message, type = "info", duration = 2600) {
     el.classList.add("hide");
     el.addEventListener("animationend", () => el.remove(), { once: true });
   }, duration);
+}
+
+/* ---------- 观看情况上报（心跳、下载速度；见 js/report.js，失败不影响播放） ---------- */
+if (window.JJQReport) {
+  JJQReport.page();
+  setInterval(() => { if (playing && !media.paused) JJQReport.heartbeat(); }, 30000);
+  setInterval(() => { if (window.JJQOffline) JJQReport.speed(JJQOffline.speedKB()); }, 30000);
 }
 
 /* ---------- Service Worker（PWA 离线 + 版本自愈） ---------- */
