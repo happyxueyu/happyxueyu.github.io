@@ -8,7 +8,7 @@
    ========================================================== */
 "use strict";
 window.JJQDev = (function () {
-  const ENDPOINT = "http://127.0.0.1:8060/report"; /* 本机测试地址：上线前必须换成腾讯云接收程序的正式地址 */ /* 接收程序的地址：腾讯云那边建好后填进来 */
+  const ENDPOINT = "https://1577125717-d9et3wufdr.ap-guangzhou.tencentscf.com/report"; /* 接收程序（腾讯云云函数 jjq-stats 的“函数 URL”）的地址 */
   const VER = "v53";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
   const ID_KEY = "jjq_dev_id";  /* 这台设备的随机编号 */
   const TICK_MS = 30000;        /* 多久看一次"正在不在播" */

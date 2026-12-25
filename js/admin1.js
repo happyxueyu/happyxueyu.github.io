@@ -335,7 +335,7 @@
     }
   }
   /* ---------- 终端明细（每台设备一行）：数据来自接收程序，要管理口令 ---------- */
-  const API = "http://127.0.0.1:8060"; /* 接收程序的地址：上线前必须换成腾讯云的正式地址 */
+  const API = "https://1577125717-d9et3wufdr.ap-guangzhou.tencentscf.com"; /* 接收程序（腾讯云云函数 jjq-stats 的“函数 URL”）的地址 */
   const KEY_STORE = "jjq_stats_key";
   const SRC = { local: "本机副本", cloud: "腾讯云在线", github: "本站在线" };
   const WHY = { space: "空间不足", saver: "省流量模式", wifi: "非 Wi-Fi", unsupported: "浏览器不支持" };
