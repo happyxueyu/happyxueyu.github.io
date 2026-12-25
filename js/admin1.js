@@ -13,14 +13,14 @@
   if (!nowBox) return;
   const NS = "jjq-toolbox-shouyueliang";
   const BASE = "https://abacus.jasoncameron.dev";
-  /* 视频按大小分四档记（每档取平均字节数，同档内相差不到 15%；c 档含晚课-F 的六个 10 分钟段）；
+  /* 视频按大小分四档记（每档取平均字节数，同档内相差不到 15%；c 档含晚课F 的六个 10 分钟段）；
      预存量按每 2000 万字节记一次。须与 js/report.js 一致 */
   const CLASSES = [["d", 3493833], ["c", 5631204], ["a", 10253625], ["b", 11604501]];
   /* 每天有哪几场：读 config.json 的，读不到时用默认 */
   const DEFAULT_SESSIONS = [
-    { id: "am", name: "早课-D", time: "05:30", durationSec: 3738 },
-    { id: "pf", name: "晚课-F", time: "19:00", durationSec: 3571 },
-    { id: "pm", name: "晚课-D", time: "20:00", durationSec: 7353 },
+    { id: "am", name: "早课D", time: "05:30", durationSec: 3738 },
+    { id: "pf", name: "晚课F", time: "19:00", durationSec: 3571 },
+    { id: "pm", name: "晚课D", time: "20:00", durationSec: 7353 },
   ];
   const allSessions = () => (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS);
   const sessions = () => allSessions().filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id }));
