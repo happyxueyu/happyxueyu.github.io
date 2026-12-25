@@ -48,12 +48,21 @@
     </section>
 
     <section class="admin-card">
-      <h2>终端明细（每台设备一行）</h2>
-      <div id="st-devices" class="stat-note">
-        逐台设备的明细（手机还是电脑、大致地区、进入和离开时间）要等观众页面开始上报后才有数据。
-        为保证今晚晚课播放不受影响，观众页面今晚不改动；播放结束后再确定做法并上线。
+      <h2>终端明细 <span class="small muted">每台设备一行，每天一份；大约每分钟更新</span></h2>
+      <div id="st-dev-key" class="stat-note" hidden>
+        这一部分需要管理口令（建接收程序时设置的那个），在这台设备上只需填一次：
+        <input type="password" id="st-dev-key-input" autocomplete="off" placeholder="管理口令" style="margin:0 6px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:transparent;color:inherit;">
+        <button class="btn" id="st-dev-key-save">保存口令</button>
+        <span id="st-dev-key-msg"></span>
       </div>
+      <div class="stat-note">
+        日期 <select id="st-dev-day" style="margin:0 12px 0 4px;padding:2px 6px;border:1px solid var(--border);border-radius:6px;background:transparent;color:inherit;"></select>
+        <button class="btn" id="st-dev-sort" style="margin-right:12px;">排序：按登入时间</button>
+        <span id="st-dev-sum"></span>
+      </div>
+      <div id="st-devices" class="stat-note">读取中…</div>
     </section>
+
   </main>
   <script src="js/admin1.js"></script>
 </body>

@@ -334,8 +334,101 @@
       await nap(ms);
     }
   }
+  /* ---------- 终端明细（每台设备一行）：数据来自接收程序，要管理口令 ---------- */
+  const API = "http://127.0.0.1:8060"; /* 接收程序的地址：上线前必须换成腾讯云的正式地址 */
+  const KEY_STORE = "jjq_stats_key";
+  const SRC = { local: "本机副本", cloud: "腾讯云在线", github: "本站在线" };
+  const WHY = { space: "空间不足", saver: "省流量模式", wifi: "非 Wi-Fi", unsupported: "浏览器不支持" };
+  const apiOk = /^https:\/\/[a-z0-9.-]+\.tencentscf\.com$/.test(API) || /^http:\/\/127\.0\.0\.1:\d+$/.test(API);
+  let apiKey = "";
+  try { apiKey = localStorage.getItem(KEY_STORE) || ""; } catch (e) { /* 忽略 */ }
+  let devDay = "";
+  let devSort = "first"; /* first = 按登入时间从早到晚；last = 按最近活动从新到旧 */
+  const dur = (sec) => {
+    const n = Math.round(Number(sec) || 0);
+    const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60);
+    return h ? h + " 小时 " + m + " 分" : m ? m + " 分钟" : n ? n + " 秒" : "—";
+  };
+  const hms = (ts) => {
+    if (!ts) return "—";
+    const t = new Date(ts * 1000);
+    return pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds());
+  };
+  const devCols = [
+    ["序号", (r, i, n) => String(devSort === "first" ? i + 1 : n - i)],
+    ["终端类型", (r) => r.t + (r.o || r.b ? "（" + [r.o, r.b].filter(Boolean).join(" · ") + "）" : "")],
+    ["终端所属地区", (r) => ([r.p, r.ci].filter(Boolean).join(" ") || "未知") + (r.i ? " " + r.i : "")],
+    ["登入时间", (r) => hms(r.first)],
+    ["登出时间", (r, i, n, now) => (now - r.last <= 150 ? "在线中" : hms(r.last))],
+    ["是否完成预存", (r) => r.pre === "done" ? "已完成" : r.pre === "part" ? "未完成 " + r.preN + "/" + r.preT : r.pre === "blocked" ? "受阻（" + (WHY[r.why] || r.why) + "）" : r.pre === "off" ? "未开启" : r.v ? "不可用" : "旧版页面"],
+    ["观看时长", (r) => dur(r.play)],
+    ["速度", (r) => (Number(r.spd) > 0 ? r.spd + " KB/秒" : "—") + (r.n ? "（" + r.n + "）" : "")],
+    ["当前所用播放源", (r) => (SRC[r.src] || "—") + (r.pl === "1" ? " · 正在播放" : "")],
+    ["场次", (r) => (r.ses === "am" ? "早课" : r.ses === "pm" ? "晚课" : "—")],
+    ["首帧用时", (r) => (r.ff !== "" && r.ff != null ? (r.ff / 1000).toFixed(1) + " 秒" + (r.ffs ? (r.ffs === "local" ? "（本机副本）" : "（走网络）") : "") : "—")],
+    ["卡顿 / 重连", (r) => r.waits + " 次 / " + r.reloads + " 次" + (r.stalls ? "（卡住 " + r.stalls + "）" : "")],
+    ["网络", (r) => r.n || "—"],
+    ["屏幕", (r) => r.s || "—"],
+    ["今天打开", (r) => r.opens + " 次"],
+    ["页面版本", (r) => r.v || "旧版"],
+    ["加到桌面", (r) => (r.st === "1" ? "是" : "否")],
+  ];
+  async function api(path) {
+    const r = await fetch(API + path + (path.indexOf("?") >= 0 ? "&" : "?") + "k=" + encodeURIComponent(apiKey), { cache: "no-store" });
+    let j = null;
+    try { j = await r.json(); } catch (e) { /* 回的不是数据 */ }
+    return { status: r.status, ok: !!(j && j.ok), j: j };
+  }
+  async function loadDevices() {
+    const box = document.getElementById("st-devices");
+    const keyBox = document.getElementById("st-dev-key");
+    if (!apiOk) { box.textContent = "接收程序还没建好，建好后这里会显示每台设备的明细。"; keyBox.hidden = true; return; }
+    if (!apiKey) { keyBox.hidden = false; box.textContent = "填上管理口令后显示明细。"; return; }
+    keyBox.hidden = true;
+    if (!devDay) devDay = dkey(new Date());
+    const sel = document.getElementById("st-dev-day");
+    const days = await api("/days");
+    if (days.ok && Array.isArray(days.j.days) && days.j.days.join() !== Array.from(sel.options).map((o) => o.value).join()) {
+      sel.textContent = "";
+      days.j.days.forEach((d) => { const o = el("option", d, "color:#000;background:#fff;"); o.value = d; sel.appendChild(o); });
+    }
+    if (!Array.from(sel.options).some((o) => o.value === devDay)) { const o = el("option", devDay, "color:#000;background:#fff;"); o.value = devDay; sel.appendChild(o); }
+    sel.value = devDay;
+    const res = await api("/list?day=" + encodeURIComponent(devDay));
+    if (res.status === 401) {
+      apiKey = "";
+      try { localStorage.removeItem(KEY_STORE); } catch (e) { /* 忽略 */ }
+      document.getElementById("st-dev-key-msg").textContent = "口令不对，请重新填写。";
+      return;
+    }
+    if (!res.ok) { box.textContent = "暂时读不到明细（HTTP " + res.status + (res.j && res.j.error ? "，" + res.j.error : "") + "），稍后自动重试。"; return; }
+    document.getElementById("st-dev-key-msg").textContent = "";
+    const now = res.j.now || Math.floor(Date.now() / 1000);
+    const rows = res.j.rows.slice().sort((x, y) => (devSort === "first" ? x.first - y.first : y.last - x.last));
+    const online = rows.filter((r) => now - r.last <= 150).length;
+    const done = rows.filter((r) => r.pre === "done").length;
+    document.getElementById("st-dev-sum").textContent = "共 " + rows.length + " 台，在线 " + online + " 台，已完成预加载 " + done + " 台；更新于 " + new Date().toTimeString().slice(0, 8);
+    box.textContent = "";
+    if (!rows.length) { note(box, "这一天还没有记录。"); return; }
+    table(box, devCols.map((c) => c[0]), rows.map((r, i) => devCols.map((c) => c[1](r, i, rows.length, now))));
+    note(box, "“登出时间”是这台设备最后一次上报的时间；手机直接划掉页面不会通知，所以以最后一次上报为准（约 1 分钟一次）。“地区”是按访问来源估的，手机流量常常只能准到省份，也可能显示成运营商登记的城市。");
+  }
+  document.getElementById("st-dev-key-save").addEventListener("click", () => {
+    apiKey = (document.getElementById("st-dev-key-input").value || "").trim();
+    try { if (apiKey) localStorage.setItem(KEY_STORE, apiKey); } catch (e) { /* 忽略 */ }
+    loadDevices().catch(() => {});
+  });
+  document.getElementById("st-dev-key-input").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("st-dev-key-save").click(); });
+  document.getElementById("st-dev-day").addEventListener("change", (e) => { devDay = e.target.value; loadDevices().catch(() => {}); });
+  document.getElementById("st-dev-sort").addEventListener("click", (e) => {
+    devSort = devSort === "first" ? "last" : "first";
+    e.target.textContent = devSort === "first" ? "排序：按登入时间" : "排序：按最近活动";
+    loadDevices().catch(() => {});
+  });
+
   loadConfig();
   loop(NOW_MS, loadNow);
+  loop(60000, loadDevices);
   loop(DAY_MS, loadDay);
   loop(LINE_MS, loadTimeline);
   loop(TRAFFIC_MS, loadTraffic);

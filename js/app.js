@@ -1446,6 +1446,7 @@ const COUNT_WINDOWS = [
 const ABACUS = "https://abacus.jasoncameron.dev";
 const ABACUS_NS = "jjq-toolbox-shouyueliang";
 const counterEl = document.getElementById("visit-count");
+const lastCounts = {}; /* 各时段最近一次读到的到访人数：读不到时沿用它，不再显示成 0 */
 
 function countWindowAt(now) {
   const m = now.getHours() * 60 + now.getMinutes();
@@ -1486,8 +1487,8 @@ async function refreshCounts() {
   const reads = await Promise.all(COUNT_WINDOWS.map(async (w) => {
     try {
       const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${counterKey(w, day)}`, { cache: "no-store" });
-      const j = await r.json();
-      return { w, n: j.value || 0 };
+      const j = r.ok ? await r.json() : null; /* 被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
+      return { w, n: j && typeof j.value === "number" ? j.value : null };
     } catch (e) { return { w, n: null }; }
   }));
   counterEl.hidden = false;
@@ -1507,7 +1508,8 @@ async function refreshCounts() {
     span.textContent = `${w.label} `;
     const num = document.createElement("b");
     num.className = "cnt";
-    num.textContent = n || 0; /* 无数据/未到访一律显示 0 */
+    num.textContent = n == null ? (lastCounts[w.id] == null ? "—" : lastCounts[w.id]) : n; /* 这次没读到：沿用上次的数字 */
+    if (n != null) lastCounts[w.id] = n;
     span.appendChild(num);
     span.appendChild(document.createTextNode(" 人"));
     if (isLive) span.className = "live-num";
@@ -1539,6 +1541,8 @@ if (window.JJQReport) {
     /* 每 5 分钟记一次"这时在用哪个来源"（一段视频十来分钟，只在开头记会漏掉后面几分钟） */
     if (!currentSlot || !currentSlot.audio) JJQReport.using(offlineIsBlob(media) ? "local" : sourceName(srcIdx));
   }, 30000);
+  /* 设备观看记录（js/devstat.js）：告诉它播放器现在的情况 */
+  if (window.JJQDev) JJQDev.probe(() => ({ playing: playing, paused: media.paused, session: currentSlot ? currentSlot.id : "", src: offlineIsBlob(media) ? "local" : sourceName(srcIdx) }));
   setInterval(() => { if (window.JJQOffline) JJQReport.speed(JJQOffline.speedKB()); }, 30000);
 }
 

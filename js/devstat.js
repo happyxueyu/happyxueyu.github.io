@@ -1,0 +1,199 @@
+/* ==========================================================
+   设备观看记录：给这台设备一个随机编号，定时把"它现在的情况"报给后台的接收程序，
+   后台统计页（admin1.html）用它列出每台设备的明细。
+   ------------------------------------------------------------
+   只报设备类型（手机/平板/电脑、系统、浏览器、屏幕、网络类型）和播放情况这些计数，
+   不含任何个人信息，也不取位置 —— "大致地区"是接收程序按访问来源判断的。
+   任何一步出问题都不影响播放。
+   ========================================================== */
+"use strict";
+window.JJQDev = (function () {
+  const ENDPOINT = "http://127.0.0.1:8060/report"; /* 本机测试地址：上线前必须换成腾讯云接收程序的正式地址 */ /* 接收程序的地址：腾讯云那边建好后填进来 */
+  const VER = "v53";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
+  const ID_KEY = "jjq_dev_id";  /* 这台设备的随机编号 */
+  const TICK_MS = 30000;        /* 多久看一次"正在不在播" */
+  const BEAT_EVERY = 2;         /* 每看两次报一次（约 1 分钟） */
+  const WAIT_MS = 400;          /* 画面停了超过这么久，算一次卡顿 */
+  const stub = { probe() { /* 地址没配好：什么都不做 */ } };
+  const okUrl = /^https:\/\/[a-z0-9.-]+\.tencentscf\.com\//i.test(ENDPOINT) || /^http:\/\/127\.0\.0\.1:\d+\//.test(ENDPOINT); /* 后一种只在本机测试时用 */
+  if (!okUrl || typeof fetch !== "function") return stub;
+
+  /* ---------- 随机编号 ---------- */
+  function hex(n) {
+    let out = "";
+    try {
+      const buf = new Uint8Array(n);
+      (window.crypto || window.msCrypto).getRandomValues(buf);
+      for (let i = 0; i < n; i += 1) out += buf[i].toString(16).padStart(2, "0");
+    } catch (e) {
+      while (out.length < n * 2) out += Math.floor(Math.random() * 16).toString(16);
+    }
+    return out;
+  }
+  let id = "";
+  try {
+    id = localStorage.getItem(ID_KEY) || "";
+    if (!/^[0-9a-f]{16}$/.test(id)) { id = hex(8); localStorage.setItem(ID_KEY, id); }
+  } catch (e) { /* 存不了编号：每次打开都算新设备 */ }
+  if (!id) id = hex(8);
+
+  /* ---------- 设备类型（只看浏览器自己报上来的信息，不做更深的识别） ---------- */
+  function deviceInfo() {
+    const ua = navigator.userAgent || "";
+    const touchMac = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+    const pad = /iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || touchMac;
+    const phone = /Mobile|iPhone|iPod|Phone/i.test(ua) || (/Android|HarmonyOS|OpenHarmony/i.test(ua) && !pad);
+    let os = "";
+    if (/HarmonyOS|OpenHarmony|ArkWeb/i.test(ua)) os = "鸿蒙";
+    else if (/Android/i.test(ua)) os = "安卓";
+    else if (/iPhone|iPod/i.test(ua)) os = "iOS";
+    else if (/iPad/i.test(ua) || touchMac) os = "iPadOS";
+    else if (/Windows/i.test(ua)) os = "Windows";
+    else if (/Mac OS X/i.test(ua)) os = "macOS";
+    else if (/Linux|CrOS/i.test(ua)) os = "Linux";
+    let br = "";
+    const browsers = [
+      [/MicroMessenger/i, "微信"], [/HuaweiBrowser|HBBrowser|HUAWEI/i, "华为浏览器"], [/MiuiBrowser|XiaoMi|MIUI/i, "小米浏览器"],
+      [/HeyTapBrowser|OppoBrowser|OPPO/i, "OPPO浏览器"], [/VivoBrowser|vivo/i, "vivo浏览器"], [/SamsungBrowser/i, "三星浏览器"],
+      [/QQBrowser/i, "QQ浏览器"], [/UCBrowser/i, "UC浏览器"], [/Quark/i, "夸克"], [/baiduboxapp/i, "百度"],
+      [/Weibo/i, "微博"], [/EdgA?\/|Edge/i, "Edge"], [/Opera|OPR/i, "Opera"], [/Firefox|Focus\//i, "Firefox"],
+      [/Chrome|CriOS/i, "Chrome"], [/Safari/i, "Safari"],
+    ];
+    for (const [re, name] of browsers) { if (re.test(ua)) { br = name; break; } }
+    const c = navigator.connection || {};
+    const net = [c.type || "", c.effectiveType || "", c.saveData ? "省流量" : ""].filter(Boolean).join(" ").slice(0, 16);
+    let standalone = false;
+    try { standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; } catch (e) { /* 忽略 */ }
+    return {
+      t: pad ? "平板" : phone ? "手机" : "电脑",
+      o: os,
+      b: br || "其他",
+      s: (screen.width || 0) + "x" + (screen.height || 0),
+      n: net,
+      l: navigator.language || "",
+      v: VER,
+      m: navigator.deviceMemory ? String(navigator.deviceMemory) : "", /* 内存大概几 GB（浏览器肯给才有） */
+      c: navigator.hardwareConcurrency ? String(navigator.hardwareConcurrency) : "", /* 处理器核心数 */
+      sa: c.saveData ? "1" : "0",
+      st: standalone ? "1" : "0",
+    };
+  }
+
+  /* ---------- 状态 ---------- */
+  const info = deviceInfo();
+  const page = hex(3);      /* 本页面的标识：接收程序按它去重 */
+  let seq = 0;
+  let probeFn = null;       /* 播放器登记进来的"现在什么情况" */
+  let ticks = 0;
+  let waitStart = 0;        /* 画面开始等的时刻；0 表示没在等 */
+  let waitMax = 0;          /* 本页面里最长的一次卡顿（毫秒） */
+  let speedSeen = 0;        /* 预加载时量到的下载速度（KB/秒） */
+  let firstFrame = null;    /* { ms, src } */
+  let started = false;      /* 本页面出过画面 */
+  let delta = freshDelta();
+  let wasPlaying = false;    /* 上次看的时候在不在播：变了就立刻报一次 */
+  let lastSentAt = 0;        /* 上次上报的时刻：两次之间至少隔 10 秒 */
+  function freshDelta() { return { dPlay: 0, dStalls: 0, dReloads: 0, dSwitch: 0, dLocalbad: 0, dWaits: 0 }; }
+
+  function probeNow() {
+    try { return probeFn ? probeFn() || null : null; } catch (e) { return null; }
+  }
+
+  /* 现在的情况：场次、用的哪条线路、预加载到哪一步、速度…… */
+  function state(p) {
+    let pre = "off", preN = 0, preT = 0, why = "";
+    try {
+      const d = window.JJQOffline ? JJQOffline.debug() : null;
+      if (d) {
+        preT = d.total || 0;
+        preN = d.files.filter((x) => /d$/.test(x)).length;
+        if (!d.enabled) pre = "off";
+        else if (!d.ok) pre = "no";
+        else if (d.reason) { pre = "blocked"; why = d.reason; }
+        else if (preT > 0 && preN >= preT) pre = "done";
+        else pre = "part";
+        const kb = window.JJQOffline.speedKB();
+        if (kb > 0) speedSeen = kb;
+      }
+    } catch (e) { /* 忽略 */ }
+    return {
+      ses: p && p.session || "",
+      src: p && p.src || "",
+      pl: p && p.playing && !p.paused ? "1" : "0",
+      pre: pre, preN: preN, preT: preT, why: why,
+      spd: Math.round(speedSeen),
+      ff: firstFrame ? firstFrame.ms : "",
+      ffs: firstFrame ? firstFrame.src : "",
+      wmax: waitMax || "",
+    };
+  }
+
+  /* ---------- 上报（只管发，不等回音；发不出去就算了，不影响播放） ---------- */
+  function send(action, force) {
+    if (typeof navigator.onLine === "boolean" && !navigator.onLine) return;
+    if (!force && Date.now() - lastSentAt < 10000) return;
+    const payload = Object.assign({ id: id, pg: page, sq: seq, a: action, info: info, st: state(probeNow()) }, delta);
+    delta = freshDelta();
+    seq += 1;
+    lastSentAt = Date.now();
+    try {
+      fetch(ENDPOINT, {
+        method: "POST", mode: "cors", cache: "no-store", keepalive: true,
+        headers: { "Content-Type": "text/plain" }, /* 纯文本：浏览器不会先发"预检"请求 */
+        body: JSON.stringify(payload),
+      }).then((r) => { if (r && r.body) r.body.cancel().catch(() => {}); }).catch(() => {});
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function tick() {
+    ticks += 1;
+    const p = probeNow();
+    const on = !!(p && p.playing && !p.paused);
+    if (on && !document.hidden) delta.dPlay += TICK_MS / 1000; /* 看一眼在播：这半分钟算看了 */
+    if (on !== wasPlaying) { wasPlaying = on; send(""); } /* 开始播 / 停下来：立刻报一次 */
+    else if (ticks % BEAT_EVERY === 0) send("");
+  }
+
+  /* ---------- 记数：卡住/重连/切换线路/本机副本出错、首帧用时、画面等待 ---------- */
+  function hook() {
+    const names = { stall: "dStalls", reload: "dReloads", switch: "dSwitch", localbad: "dLocalbad" };
+    if (window.JJQReport) {
+      const R = window.JJQReport;
+      const origEvent = R.event, origFF = R.firstFrame;
+      R.event = function (kind) { if (names[kind]) delta[names[kind]] += 1; return origEvent.apply(this, arguments); };
+      R.firstFrame = function (ms, fromLocal) {
+        firstFrame = { ms: Math.max(0, Math.round(ms)), src: fromLocal ? "local" : "net" };
+        started = true; /* 第一次出画面之前的等待不算卡顿 */
+        waitStart = 0;
+        return origFF.apply(this, arguments);
+      };
+    }
+    ["video", "video2"].forEach((nid) => {
+      const el = document.getElementById(nid);
+      if (!el) return;
+      el.addEventListener("waiting", () => { if (started && !waitStart) waitStart = Date.now(); });
+      el.addEventListener("playing", () => {
+        if (!waitStart) return;
+        const ms = Date.now() - waitStart;
+        waitStart = 0;
+        if (ms >= WAIT_MS) { delta.dWaits += 1; waitMax = Math.max(waitMax, ms); }
+      });
+      el.addEventListener("pause", () => { waitStart = 0; });
+    });
+  }
+
+  /* 关掉或切到后台：把还没报的数发出去（尽最大努力） */
+  function leave() { if (seq > 0 || ticks > 0) send("leave", true); }
+  window.addEventListener("pagehide", leave);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) leave(); });
+
+  hook();
+  send("open");
+  setInterval(tick, TICK_MS);
+  return {
+    /* 播放器用它告诉这里"现在什么情况"：{ playing, paused, session, src } */
+    probe(fn) { probeFn = typeof fn === "function" ? fn : null; },
+    /* 诊断用 */
+    debug() { return { id: id, page: page, seq: seq, info: info, st: state(probeNow()), delta: delta }; },
+  };
+})();
