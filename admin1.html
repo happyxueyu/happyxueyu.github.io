@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>观看统计 · 工具箱</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .stat-cards { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
+    .stat-cards > div { flex: 1 1 150px; min-width: 140px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+    .stat-cards .k { font-size: 12px; opacity: .7; }
+    .stat-cards .v { font-size: 22px; font-weight: 600; line-height: 1.25; }
+    .stat-cards .x { font-size: 12px; opacity: .75; }
+    .stat-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .stat-table th, .stat-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    .stat-table th:first-child, .stat-table td:first-child { text-align: left; }
+    .stat-table th { color: var(--muted); font-weight: 500; }
+    .stat-note { font-size: 12px; opacity: .75; margin: 4px 0; }
+    .stat-wrap { overflow-x: auto; }
+    .stat-h3 { font-size: 15px; margin: 10px 0 4px; }
+  </style>
+</head>
+<body class="admin-body">
+  <main class="admin-page">
+    <h1>观看统计</h1>
+    <p class="muted small">都是按观众页面上报的计数折算出来的估算值；本页只读，不影响观众播放。<span id="st-updated"></span></p>
+
+    <section class="admin-card">
+      <h2>当前情况</h2>
+      <div id="st-now" class="stat-note">读取中…</div>
+    </section>
+
+    <section class="admin-card">
+      <h2>在线人数随时间的变化 <span class="small muted">每 5 分钟一格，按正在使用的线路分</span></h2>
+      <div id="st-timeline" class="stat-note">读取中…（计数服务限速，首轮约需 1–2 分钟）</div>
+    </section>
+
+    <section class="admin-card">
+      <h2>今日汇总</h2>
+      <div id="st-day" class="stat-note">读取中…</div>
+    </section>
+
+    <section class="admin-card">
+      <h2>流量使用情况</h2>
+      <div id="st-traffic" class="stat-note">读取中…</div>
+    </section>
+
+    <section class="admin-card">
+      <h2>终端明细（每台设备一行）</h2>
+      <div id="st-devices" class="stat-note">
+        逐台设备的明细（手机还是电脑、大致地区、进入和离开时间）要等观众页面开始上报后才有数据。
+        为保证今晚晚课播放不受影响，观众页面今晚不改动；播放结束后再确定做法并上线。
+      </div>
+    </section>
+  </main>
+  <script src="js/admin1.js"></script>
+</body>
+</html>
