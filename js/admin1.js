@@ -363,7 +363,7 @@
     ["是否完成预存", (r) => r.pre === "done" ? "已完成" : r.pre === "part" ? "未完成 " + r.preN + "/" + r.preT : r.pre === "blocked" ? "受阻（" + (WHY[r.why] || r.why) + "）" : r.pre === "off" ? "未开启" : r.v ? "不可用" : "旧版页面"],
     ["观看时长", (r) => dur(r.play)],
     ["速度", (r) => (Number(r.spd) > 0 ? r.spd + " KB/秒" : "—") + (r.n ? "（" + r.n + "）" : "")],
-    ["当前所用播放源", (r) => (SRC[r.src] || "—") + (r.pl === "1" ? " · 正在播放" : "")],
+    ["当前所用播放源", (r) => (r.pl === "1" || (r.ff !== "" && r.ff != null) ? SRC[r.src] || "—" : "—") + (r.pl === "1" ? " · 正在播放" : "")], /* 还没出过画面又没在播的：不算用过哪条线路 */
     ["场次", (r) => (r.ses === "am" ? "早课" : r.ses === "pm" ? "晚课" : "—")],
     ["首帧用时", (r) => (r.ff !== "" && r.ff != null ? (r.ff / 1000).toFixed(1) + " 秒" + (r.ffs ? (r.ffs === "local" ? "（本机副本）" : "（走网络）") : "") : "—")],
     ["卡顿 / 重连", (r) => r.waits + " 次 / " + r.reloads + " 次" + (r.stalls ? "（卡住 " + r.stalls + "）" : "")],
@@ -411,7 +411,7 @@
     box.textContent = "";
     if (!rows.length) { note(box, "这一天还没有记录。"); return; }
     table(box, devCols.map((c) => c[0]), rows.map((r, i) => devCols.map((c) => c[1](r, i, rows.length, now))));
-    note(box, "“登出时间”是这台设备最后一次上报的时间；手机直接划掉页面不会通知，所以以最后一次上报为准（约 1 分钟一次）。“地区”是按访问来源估的，手机流量常常只能准到省份，也可能显示成运营商登记的城市。");
+    note(box, "“登出时间”是这台设备最后一次上报的时间：正在播放时约 1 分钟报一次，只是开着页面没在播时约 10 分钟报一次（可能差 10 分钟左右）。“在线中”表示最近两分半钟内有上报。“速度”是预加载视频时量到的下载速度，视频已经存好的设备不再下载，所以显示 —。“地区”是按访问来源估的，手机流量常常只能准到省份，也可能显示成运营商登记的城市。");
   }
   document.getElementById("st-dev-key-save").addEventListener("click", () => {
     apiKey = (document.getElementById("st-dev-key-input").value || "").trim();

@@ -12,7 +12,8 @@ window.JJQDev = (function () {
   const VER = "v53";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
   const ID_KEY = "jjq_dev_id";  /* 这台设备的随机编号 */
   const TICK_MS = 30000;        /* 多久看一次"正在不在播" */
-  const BEAT_EVERY = 2;         /* 每看两次报一次（约 1 分钟） */
+  const BEAT_EVERY = 2;         /* 在播时每看两次报一次（约 1 分钟） */
+  const IDLE_EVERY = 20;        /* 没在播时每看二十次报一次（约 10 分钟） */
   const WAIT_MS = 400;          /* 画面停了超过这么久，算一次卡顿 */
   const stub = { probe() { /* 地址没配好：什么都不做 */ } };
   const okUrl = /^https:\/\/[a-z0-9.-]+\.tencentscf\.com\//i.test(ENDPOINT) || /^http:\/\/127\.0\.0\.1:\d+\//.test(ENDPOINT); /* 后一种只在本机测试时用 */
@@ -151,7 +152,8 @@ window.JJQDev = (function () {
     const on = !!(p && p.playing && !p.paused);
     if (on && !document.hidden) delta.dPlay += TICK_MS / 1000; /* 看一眼在播：这半分钟算看了 */
     if (on !== wasPlaying) { wasPlaying = on; send(""); } /* 开始播 / 停下来：立刻报一次 */
-    else if (ticks % BEAT_EVERY === 0) send("");
+    /* 在播时每看两次报一次（约 1 分钟）；没在播时 10 分钟报一次就够；页面在后台又没在播：不报（切走时已经报过） */
+    else if (on ? ticks % BEAT_EVERY === 0 : (!document.hidden && ticks % IDLE_EVERY === 0)) send("");
   }
 
   /* ---------- 记数：卡住/重连/切换线路/本机副本出错、首帧用时、画面等待 ---------- */
@@ -182,10 +184,13 @@ window.JJQDev = (function () {
     });
   }
 
-  /* 关掉或切到后台：把还没报的数发出去（尽最大努力） */
+  /* 关掉或切到后台：把还没报的数发出去（尽最大努力）；切回来马上再报一次，后台好把它算回"在线" */
   function leave() { if (seq > 0 || ticks > 0) send("leave", true); }
   window.addEventListener("pagehide", leave);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) leave(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) leave();
+    else if (seq > 0) send("");
+  });
 
   hook();
   send("open");
