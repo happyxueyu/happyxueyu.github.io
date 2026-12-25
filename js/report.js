@@ -45,7 +45,15 @@ window.JJQReport = (function () {
     "pm-s08b": 10338252,
     "pm-s09b": 11483137,
     "pm-s10b": 10418195,
-    "pm-e4b": 4983282
+    "pm-e4b": 4983282,
+    "pf-i0b": 1180411,
+    "pf-s00b": 5926916,
+    "pf-s01b": 5925241,
+    "pf-s02b": 5927608,
+    "pf-s03b": 5923418,
+    "pf-s04b": 5926995,
+    "pf-s05b": 5516674,
+    "pf-e0b": 254277
   };
 
   function pad(n) { return String(n).padStart(2, "0"); }
@@ -110,7 +118,7 @@ window.JJQReport = (function () {
   /* KB/秒 → 档位：0 <20  1 <50  2 <200  3 <1000  4 更快 */
   function kbBucket(kb) { return kb < 20 ? 0 : kb < 50 ? 1 : kb < 200 ? 2 : kb < 1000 ? 3 : 4; }
   function fileName(key) { return String(key).split("/").pop().replace(/\.[a-z0-9]+$/i, "").replace(/[^A-Za-z0-9_.-]/g, ""); }
-  /* 按文件大小分四档记（同一档里各段相差不到 3%），后台页每档读一项就能折算出流量 */
+  /* 按文件大小分四档记（同一档里各段相差不到 15%），后台页每档读一项就能折算出流量 */
   function sizeClass(name) {
     const b = SIZES[name];
     return b == null ? "a" : b < 4.5e6 ? "d" : b < 7.5e6 ? "c" : b < 1.1e7 ? "a" : "b";

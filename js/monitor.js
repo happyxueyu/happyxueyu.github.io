@@ -13,9 +13,13 @@
   if (!root) return;
   const NS = "jjq-toolbox-shouyueliang";
   const BASE = "https://abacus.jasoncameron.dev";
-  /* 视频按大小分四档记（每档取平均字节数，同档内相差不到 3%）；预存量按每 2000 万字节记一次。
-     须与 js/report.js 一致 */
-  const CLASSES = [["d", 3493833], ["c", 5177995], ["a", 10253625], ["b", 11604501]];
+  /* 视频按大小分四档记（每档取平均字节数，同档内相差不到 15%；c 档含晚课-F 的六个 10 分钟段）；
+     预存量按每 2000 万字节记一次。须与 js/report.js 一致 */
+  const CLASSES = [["d", 3493833], ["c", 5631204], ["a", 10253625], ["b", 11604501]];
+  /* 每天有哪几场：读 config.json 的，读不到时用默认 */
+  const DEFAULT_SESSIONS = [{ id: "am", name: "早课-D" }, { id: "pf", name: "晚课-F" }, { id: "pm", name: "晚课-D" }];
+  const sessions = () => ((cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS)
+    .filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id })));
   const UNIT = 2e7;
   const LIVE_MS = 20000; /* 实时部分：读完一轮歇多久 */
   const SLOW_MS = 300000; /* 分布和流量：多久读一轮 */
@@ -73,6 +77,9 @@
       clearTimeout(tm);
     }
   }
+  const lastGood = {}; /* 每一项最近一次读到的数字：这次没读到就沿用它，不再掉成 0 */
+  let readSeq = 0;      /* 读过的总次数：用来判断某一项这次是不是"沿用旧数字" */
+  const staleSeq = {};  /* 每一项最近一次"没读到、沿用了旧数字"是在第几次 */
   async function worker() {
     running += 1;
     try {
@@ -85,9 +92,12 @@
         try { v = await readOnce(item.key); } catch (e) { v = null; }
         if (v === "limit" && item.limited < 6) { item.limited += 1; queue.unshift(item); continue; } /* 到点了再读，不算失败 */
         if (v === null && item.tries < 2) { item.tries += 1; await sleep(2000 * item.tries); queue.unshift(item); continue; } /* 偶尔读不到：等一下再读 */
+        readSeq += 1;
         stat.done += 1;
         if (typeof v !== "number") stat.failed += 1;
-        item.resolve(typeof v === "number" ? v : null);
+        if (typeof v === "number") lastGood[item.key] = v;
+        else if (lastGood[item.key] != null) staleSeq[item.key] = readSeq; /* 以前读到过：沿用那次的数字 */
+        item.resolve(typeof v === "number" ? v : lastGood[item.key] != null ? lastGood[item.key] : null);
       }
     } catch (e) {
       stat.err = String(e && e.stack || e).slice(0, 300);
@@ -153,7 +163,7 @@
     });
   }
   const fmtGB = (bytes) => (bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2) + " GB";
-  const na = (v) => (v === null ? "—" : String(v));
+  const na = (v) => (v == null ? "—" : String(v));
   const or0 = (v) => v || 0;
   const errText = (e) => String(e && e.stack || e).slice(0, 300);
 
@@ -177,18 +187,19 @@
   /* ---------- 实时情况（每轮 20 项；每 3 轮把变化慢的项也读一遍） ---------- */
   let lastDay = "";
   const keep = {}; /* 上一轮读到的、变化慢的项 */
-  const freshKeep = () => ({ ended: [null, null], srcDay: [null, null, null], storedAll: null, blocked: [null, null, null, null] });
+  const freshKeep = () => ({ ended: sessions().map(() => null), srcDay: [null, null, null], storedAll: null, blocked: [null, null, null, null] });
   async function loadLive() {
     const d = day();
+    const ses = sessions();
     if (d !== lastDay) { lastDay = d; stat.round = 0; Object.assign(keep, freshKeep()); } /* 过了零点：换一天重新算 */
     const full = stat.round % 3 === 0;
     stat.round += 1;
     const srcKeys = [srcKey(5 * 60000), srcKey(0)];
     const [hb, visits, joined, ended, srcNow, srcDay, events, storedAll, blocked] = await Promise.all([
       total(getAll([1, 2, 3, 4, 5, 6].map((i) => hbKey(i * 60000)))),
-      getAll([`${d}-am`, `${d}-pm`]),
-      getAll([`j-${d}-am`, `j-${d}-pm`]),
-      full ? getAll([`e-${d}-am`, `e-${d}-pm`]) : keep.ended,
+      getAll(ses.map((s) => `${d}-${s.id}`)),
+      getAll(ses.map((s) => `j-${d}-${s.id}`)),
+      full ? getAll(ses.map((s) => `e-${d}-${s.id}`)) : keep.ended,
       Promise.all(SOURCES.map(([s]) => total(getAll(srcKeys.map((k) => `${k}-${s}`))))),
       full ? getAll(SOURCES.map(([s]) => `sd-${d}-${s}`)) : keep.srcDay,
       getAll(["switch", "localbad", "reload", "stall"].map((k) => `x-${d}-${k}`)),
@@ -200,8 +211,7 @@
     box.textContent = "";
     row(box, [
       ["正在观看（估）· 近 6 分钟", hb === null ? "—" : String(Math.max(0, Math.round(hb / 3))), "按每台设备每 2 分钟一次心跳折算"],
-      ["今日到访 · 早课", na(visits[0]), "加入播放 " + na(joined[0]) + " 台，播完 " + na(ended[0]) + " 台"],
-      ["今日到访 · 晚课", na(visits[1]), "加入播放 " + na(joined[1]) + " 台，播完 " + na(ended[1]) + " 台"],
+      ...ses.map((s, i) => [`今日到访 · ${s.name}`, na(visits[i]), "加入播放 " + na(joined[i]) + " 台，播完 " + na(ended[i]) + " 台"]),
       ["今天存好完整视频的设备", na(storedAll), "预存受阻：" + blocked.map((v, i) => `${BLOCKED[i]} ${na(v)}`).join("，")],
     ]);
     box.appendChild(el("h3", "视频来源使用量（每台设备每 5 分钟内用过哪种来源，就记一次）", H3));

@@ -13,8 +13,18 @@
   if (!nowBox) return;
   const NS = "jjq-toolbox-shouyueliang";
   const BASE = "https://abacus.jasoncameron.dev";
-  /* 视频按大小分四档记（每档取平均字节数）；预存量按每 2000 万字节记一次。须与 js/report.js 一致 */
-  const CLASSES = [["d", 3493833], ["c", 5177995], ["a", 10253625], ["b", 11604501]];
+  /* 视频按大小分四档记（每档取平均字节数，同档内相差不到 15%；c 档含晚课-F 的六个 10 分钟段）；
+     预存量按每 2000 万字节记一次。须与 js/report.js 一致 */
+  const CLASSES = [["d", 3493833], ["c", 5631204], ["a", 10253625], ["b", 11604501]];
+  /* 每天有哪几场：读 config.json 的，读不到时用默认 */
+  const DEFAULT_SESSIONS = [
+    { id: "am", name: "早课-D", time: "05:30", durationSec: 3738 },
+    { id: "pf", name: "晚课-F", time: "19:00", durationSec: 3571 },
+    { id: "pm", name: "晚课-D", time: "20:00", durationSec: 7353 },
+  ];
+  const allSessions = () => (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS);
+  const sessions = () => allSessions().filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id }));
+  const sesName = (id) => { const s = sessions().find((x) => x.id === id); return s ? s.name : "—"; };
   const UNIT = 2e7;
   const LIMIT_GB = 100; /* GitHub Pages 每月流量的软限制 */
   const CLOUD_YUAN_PER_GB = 0.5; /* 外部存储的外网下行流量单价 */
@@ -86,6 +96,9 @@
       clearTimeout(tm);
     }
   }
+  const lastGood = {}; /* 每一项最近一次读到的数字：这次没读到就沿用它，不再掉成 0 */
+  let readSeq = 0;      /* 读过的总次数：用来判断某一项这次是不是"沿用旧数字" */
+  const staleSeq = {};  /* 每一项最近一次"没读到、沿用了旧数字"是在第几次 */
   async function worker() {
     running += 1;
     try {
@@ -98,9 +111,12 @@
         try { await paced(); v = await readOnce(item.key); } catch (e) { v = null; }
         if (v === "limit" && item.limited < 6) { item.limited += 1; queue.unshift(item); continue; } /* 到点了再读，不算失败 */
         if (v === null && item.tries < 2) { item.tries += 1; await sleep(2000 * item.tries); queue.unshift(item); continue; } /* 偶尔读不到：等一下再读 */
+        readSeq += 1;
         stat.done += 1;
         if (typeof v !== "number") stat.failed += 1;
-        item.resolve(typeof v === "number" ? v : null);
+        if (typeof v === "number") lastGood[item.key] = v;
+        else if (lastGood[item.key] != null) staleSeq[item.key] = readSeq; /* 以前读到过：沿用那次的数字 */
+        item.resolve(typeof v === "number" ? v : lastGood[item.key] != null ? lastGood[item.key] : null);
       }
     } catch (e) {
       stat.err = String(e && e.stack || e).slice(0, 300);
@@ -162,7 +178,7 @@
   const h3 = (parent, text) => parent.appendChild(el("h3", text, "font-size:15px;margin:10px 0 4px;"));
   const note = (parent, text) => parent.appendChild(el("div", text, "font-size:12px;opacity:.75;margin:4px 0;"));
   const fmtGB = (bytes) => (bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2) + " GB";
-  const na = (v) => (v === null ? "—" : String(v));
+  const na = (v) => (v == null ? "—" : String(v));
   const or0 = (v) => v || 0;
   const sum = (arr) => arr.reduce((a, v) => a + or0(v), 0);
   const errText = (e) => String(e && e.stack || e).slice(0, 300);
@@ -183,11 +199,12 @@
     const prev5 = new Date(cur5.getTime() - 5 * 60000);
     const prev = SOURCES.map(([s]) => get(`${srcKey(prev5)}-${s}`));
     const cur = SOURCES.map(([s]) => get(`${srcKey(cur5)}-${s}`));
+    const ses = sessions();
     const [hb, visits, joined, ended, events] = await Promise.all([
       total(getAll([1, 2, 3, 4, 5, 6].map((i) => hbKey(i * 60000)))),
-      getAll([`${d}-am`, `${d}-pm`]),
-      getAll([`j-${d}-am`, `j-${d}-pm`]),
-      getAll([`e-${d}-am`, `e-${d}-pm`]),
+      getAll(ses.map((s) => `${d}-${s.id}`)),
+      getAll(ses.map((s) => `j-${d}-${s.id}`)),
+      getAll(ses.map((s) => `e-${d}-${s.id}`)),
       getAll(["switch", "localbad", "reload", "stall"].map((k) => `x-${d}-${k}`)),
     ]);
     const a = await Promise.all(prev);
@@ -204,10 +221,10 @@
       ["今日卡住", na(events[3]), "缓冲耗尽超过 12 秒"],
     ]);
     table(box, ["各线路在看台数（估）", "上一个 5 分钟", "本 5 分钟（进行中）"], SOURCES.map(([s, label], i) => [label, na(a[i]), na(b[i])]));
-    table(box, ["今日", "早课", "晚课"], [
-      ["打开过页面", na(visits[0]), na(visits[1])],
-      ["加入播放（台）", na(joined[0]), na(joined[1])],
-      ["播完（台）", na(ended[0]), na(ended[1])],
+    table(box, ["今日", ...ses.map((s) => s.name)], [
+      ["打开过页面", ...visits.map(na)],
+      ["加入播放（台）", ...joined.map(na)],
+      ["播完（台）", ...ended.map(na)],
     ]);
     document.getElementById("st-updated").textContent = "更新于 " + new Date().toTimeString().slice(0, 8);
   }
@@ -244,7 +261,7 @@
   const tlCache = new Map(); /* 已经过去的 5 分钟格：数字不会再变，读一次就够 */
   async function loadTimeline() {
     const now = new Date();
-    const slots = (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : [{ time: "05:30", durationSec: 3738 }, { time: "20:00", durationSec: 7353 }])
+    const slots = allSessions()
       .filter((s) => s && s.time);
     const list = [];
     const seen = new Set();
@@ -261,9 +278,13 @@
     const old = (t) => now.getTime() - t >= 10 * 60000; /* 这一格已经过去 5 分钟以上：数字定型了 */
     const todo = list.filter((t) => !(old(t) && tlCache.has(t)));
     const got = new Map();
-    (await Promise.all(todo.map((t) => getAll(SOURCES.map(([s]) => `${srcKey(new Date(t))}-${s}`), true)))).forEach((v, i) => {
+    const keysOf = (t) => SOURCES.map(([s]) => `${srcKey(new Date(t))}-${s}`);
+    const seqBefore = readSeq;
+    (await Promise.all(todo.map((t) => getAll(keysOf(t), true)))).forEach((v, i) => {
       got.set(todo[i], v);
-      if (old(todo[i])) tlCache.set(todo[i], v);
+      /* 定型的格子记下来说不定就不重读了：这次没读到、只是沿用了旧数字的，先不记，下一轮再读 */
+      const fresh = v.every((x) => x !== null) && keysOf(todo[i]).every((k) => !(staleSeq[k] > seqBefore));
+      if (old(todo[i]) && fresh) tlCache.set(todo[i], v);
     });
     const val = (t) => tlCache.get(t) || got.get(t) || [null, null, null];
     const curKey = Math.floor(now.getTime() / 300000) * 300000;
@@ -364,7 +385,7 @@
     ["观看时长", (r) => dur(r.play)],
     ["速度", (r) => (Number(r.spd) > 0 ? r.spd + " KB/秒" : "—") + (r.n ? "（" + r.n + "）" : "")],
     ["当前所用播放源", (r) => (r.pl === "1" || (r.ff !== "" && r.ff != null) ? SRC[r.src] || "—" : "—") + (r.pl === "1" ? " · 正在播放" : "")], /* 还没出过画面又没在播的：不算用过哪条线路 */
-    ["场次", (r) => (r.ses === "am" ? "早课" : r.ses === "pm" ? "晚课" : "—")],
+    ["场次", (r) => (r.ses ? sesName(r.ses) : "—")],
     ["首帧用时", (r) => (r.ff !== "" && r.ff != null ? (r.ff / 1000).toFixed(1) + " 秒" + (r.ffs ? (r.ffs === "local" ? "（本机副本）" : "（走网络）") : "") : "—")],
     ["卡顿 / 重连", (r) => r.waits + " 次 / " + r.reloads + " 次" + (r.stalls ? "（卡住 " + r.stalls + "）" : "")],
     ["网络", (r) => r.n || "—"],

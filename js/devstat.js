@@ -9,7 +9,7 @@
 "use strict";
 window.JJQDev = (function () {
   const ENDPOINT = "https://1577125717-d9et3wufdr.ap-guangzhou.tencentscf.com/report"; /* 接收程序（腾讯云云函数 jjq-stats 的“函数 URL”）的地址 */
-  const VER = "v53";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
+  const VER = "v54";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
   const ID_KEY = "jjq_dev_id";  /* 这台设备的随机编号 */
   const TICK_MS = 30000;        /* 多久看一次"正在不在播" */
   const BEAT_EVERY = 2;         /* 在播时每看两次报一次（约 1 分钟） */

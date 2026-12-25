@@ -13,12 +13,18 @@
 /* ---------- 内置默认计划（兜底，简版；完整场景表在 config.json） ---------- */
 const DEFAULT_SCHEDULE = [
   {
-    id: "am", name: "早课", time: "05:30",
+    id: "am", name: "早课-D", time: "05:30",
     videos: ["test-media/am-i0b.mp4"],
     durationSec: 3738.13,
   },
   {
-    id: "pm", name: "晚课", time: "20:00",
+    id: "pf", name: "晚课-F", time: "19:00",
+    videos: ["test-media/pf-i0b.mp4", "test-media/pf-s00b.mp4", "test-media/pf-s01b.mp4", "test-media/pf-s02b.mp4",
+      "test-media/pf-s03b.mp4", "test-media/pf-s04b.mp4", "test-media/pf-s05b.mp4", "test-media/pf-e0b.mp4"],
+    durationSec: 3570.8,
+  },
+  {
+    id: "pm", name: "晚课-D", time: "20:00",
     videos: ["test-media/pm-i0b.mp4"],
     durationSec: 7352.8,
   },
@@ -362,18 +368,20 @@ function sessionDurationSec(slot) {
   return GRACE_MIN * 60;
 }
 
-/* ---------- 直播窗口：返回正在进行的场次与已播秒数 ---------- */
+/* ---------- 直播窗口：返回正在进行的场次与已播秒数 ----------
+   两场挨得近时（晚课-F 19:59:31 播完，晚课-D 20:00 开始）：前一场"播完后的缓冲窗口"还没走完，
+   后一场就已经到点。所以先找还在播的场次，找不到才轮到刚播完的那一场 */
 function liveSession() {
   const now = Date.now();
+  let tail = null;
   for (const slot of SCHEDULE) {
     const start = slotDate(slot).getTime();
     const dur = (slot.durationSec || 0) * 1000 || Infinity;
-    const end = start + dur + SESSION_TAIL_SEC * 1000;
-    if (now >= start && now <= end) {
-      return { slot, start, elapsed: (now - start) / 1000 };
-    }
+    if (now < start) continue;
+    if (now <= start + dur) return { slot, start, elapsed: (now - start) / 1000 };
+    if (!tail && now <= start + dur + SESSION_TAIL_SEC * 1000) tail = { slot, start, elapsed: (now - start) / 1000 };
   }
-  return null;
+  return tail;
 }
 
 /* ---------- 已结束场次记录（防止直播窗口内反复重播/误显示播放中） ---------- */
@@ -1281,11 +1289,20 @@ function updateUI() {
     setSlotState(slot, now.getTime() < start ? "待播放" : "播放结束");
   }
 
-  const next = nextSlotInfo();
-  const isTomorrow = next.date.toDateString() !== now.toDateString();
-  const ms = slotDate(next.slot, next.date).getTime() - now.getTime();
-  countdownEl.textContent = (isTomorrow ? `明天 ${next.slot.time} ` : `下一场 ${next.slot.time} `)
-    + `${next.slot.name}，还有 ${formatSpan(ms)}`;
+  /* 到了播放时间（本场时间内）就不显示倒计时；本场放完、回到待机后重新显示离下一场还有多久 */
+  const inSession = playing || !!(live && live.elapsed < (live.slot.durationSec || Infinity));
+  let next = null;
+  let isTomorrow = false;
+  let ms = 0;
+  if (!inSession || !playing) {
+    next = nextSlotInfo();
+    isTomorrow = next.date.toDateString() !== now.toDateString();
+    ms = slotDate(next.slot, next.date).getTime() - now.getTime();
+  }
+  countdownEl.hidden = inSession;
+  if (!inSession) {
+    countdownEl.textContent = `离下一场播放（${isTomorrow ? "明天 " : ""}${next.slot.time} ${next.slot.name}）还有 ${formatSpan(ms)}`;
+  }
 
   /* 待机层与预载 */
   if (!playing) {
@@ -1440,8 +1457,9 @@ fetch(new Request("config.json", { cache: "no-store" }))
 
 /* ---------- 分时段访问统计（Abacus 免费计数服务，实时显示） ---------- */
 const COUNT_WINDOWS = [
-  { id: "am", label: "早课", start: "05:00", end: "06:30" },
-  { id: "pm", label: "晚课", start: "19:30", end: "22:00" },
+  { id: "am", label: "早课-D", start: "05:00", end: "06:30" },
+  { id: "pf", label: "晚课-F", start: "18:30", end: "20:00" },
+  { id: "pm", label: "晚课-D", start: "20:00", end: "22:00" },
 ];
 const ABACUS = "https://abacus.jasoncameron.dev";
 const ABACUS_NS = "jjq-toolbox-shouyueliang";
