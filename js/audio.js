@@ -6,7 +6,8 @@
    想听哪首点哪首；一首放完自动接下一首（列表循环），播放方式还可以切成单曲循环（放完从头再放）或只播放一次（放完就停）；
    记住上次放到哪里，下次打开接着放；锁屏和通知栏上也能控制（手机浏览器支持时）。
    存到手机的音频直接从手机里放（见 js/audio-store.js），没存好的在线播放。
-   播放列表在 audio.json 里。
+   播放列表在 audio.json 里。一首可以由几个文件一前一后拼成（比如太长的那首分成上下两半）：第一个文件照旧写在 file 里，
+   后面的写在 next 里；列表里只占一条，前一个文件放完自动接下一个，进度条、拖动、记住位置、循环都按整首算。
    ========================================================== */
 (() => {
   "use strict";
@@ -24,8 +25,7 @@
     { name: "佛号", file: "audio/03.mp3" },
     { name: "湘佛莲 - 南无阿弥陀佛", file: "audio/04.mp3" },
     { name: "琼英卓玛", file: "audio/05.mp3" },
-    { name: "滕师兄在线直播共修72秒32遍（上）", file: "audio/06a.mp3" },
-    { name: "滕师兄在线直播共修72秒32遍（下）", file: "audio/06b.mp3" },
+    { name: "滕师兄在线直播共修72秒32遍", file: "audio/06a.mp3", next: [{ file: "audio/06b.mp3" }] },
   ];
 
 /* 1900–2100 年每个农历年一个数：低 4 位 = 闰几月（0 = 没有）；第 4–15 位 = 正月到十二月是不是大月（30 天）；第 16 位 = 闰月是不是大月。
@@ -57,13 +57,15 @@ const LUNAR = [
   const audio = $("audio");
   const seek = $("a-seek");
   const store = window.JJQAudioStore;
-  let tracks = [];                  /* [{name, file, key, size, dur}] */
+  let tracks = [];                  /* [{name, file, key, size, dur, segs: [{file, key, size, dur}]}]。segs 是这首的几个文件，按顺序放（多数只有 1 个） */
+  let curSeg = 0;                   /* 现在放到这首的第几段 */
+  let segStart = 0;                 /* 这一段从整首的第几秒开始 */
   let durs = readJson(DUR_KEY, {}); /* 放过一次之后量到的真实时长（秒），按文件记 */
   let cur = -1;                     /* 当前是第几首 */
   let usingLocal = false;           /* 当前这首是从手机里的副本放的 */
   let curUrl = "";                  /* 当前用的副本地址（在线播放时为空） */
   let nextInfo = null;              /* 提前备好的下一首副本 {key, url} */
-  let nextPrepared = -1;            /* 已经为第几首备过“下一首” */
+  let nextPrepared = "";            /* 已经为哪一首的哪一段备过“下一个要放的文件” */
   let wantPos = 0;                  /* 换一首之后要落到的位置（等读到时长再跳） */
   let loadToken = 0;                /* 每换一次源加一：迟到的旧回调看到对不上就作罢 */
   let seeking = false;              /* 手指正按着进度条 */
@@ -156,7 +158,7 @@ const LUNAR = [
     };
   }
   function saveState() {
-    const pos = cur >= 0 && isFinite(audio.currentTime) ? audio.currentTime : state.pos;
+    const pos = cur >= 0 && isFinite(audio.currentTime) ? segStart + audio.currentTime : state.pos;   /* 记的是整首里的位置 */
     /* seen = 这台设备真的放过（按过播放）；只是打开过页面不算，不然下次打开会自己试着放 */
     writeJson(STATE_KEY, { i: Math.max(cur, 0), pos, loop: state.loop, vol: state.vol, mute: state.mute, col: state.col, seen: state.seen });
   }
@@ -199,7 +201,21 @@ const LUNAR = [
     if (!Array.isArray(list) || !list.length) list = FALLBACK;
     tracks = list
       .filter((t) => t && t.name && t.file)
-      .map((t) => ({ name: String(t.name), file: String(t.file), key: keyOf(t.file), size: +t.size || 0, dur: +t.dur || 0 }));
+      .map((t) => {
+        /* 第一个文件照旧写在 file 里；一首太长、分成几段放的，后面的文件写在 next 里（各带 size、dur）。
+           列表里只占一条：前一段放完自动接后一段，进度条、拖动、记住位置、循环都按整首算。
+           不把几个文件排成一串写在 file 里：万一这台设备上的程序还是旧的（离线缓存先给旧版、后台才更新）、清单已经是新的，
+           旧的程序也认得——照旧只放第一个文件，不会出现坏掉的一首 */
+        const one = (x) => ({ file: String(x.file), size: +x.size || 0, dur: +x.dur || 0 });
+        const segs = [one(t)].concat((Array.isArray(t.next) ? t.next : []).filter((x) => x && x.file).map(one));
+        const single = segs.length === 1;
+        return {
+          name: String(t.name), file: segs[0].file, key: keyOf(segs[0].file),
+          size: single ? segs[0].size : 0,
+          dur: single ? segs[0].dur : segs.reduce((s, x) => s + x.dur, 0),
+          segs: segs.map((sg) => ({ file: sg.file, key: keyOf(sg.file), size: sg.size, dur: sg.dur })),
+        };
+      });
   }
   function renderList() {
     const ul = $("a-tracks");
@@ -217,22 +233,49 @@ const LUNAR = [
     renderDurations();
     renderCur();
   }
+  /* ---------- 一首由几段拼成（segs）：每一段多长、从整首的第几秒开始、整首的第几秒在哪一段里 ---------- */
+  function segDur(tr, k) {
+    if (cur >= 0 && tracks[cur] === tr && k === curSeg && isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    const sg = tr.segs[k];
+    return (sg && (durs[sg.file] || sg.dur)) || 0;            /* 放过之后用量到的，没放过用清单里写的 */
+  }
+  function segOffset(tr, k) {
+    let o = 0;
+    for (let i = 0; i < k; i++) o += segDur(tr, i);
+    return o;
+  }
+  function segIndexAt(tr, pos) {
+    let o = 0;
+    for (let k = 0; k < tr.segs.length; k++) {
+      const d = segDur(tr, k);
+      if (k === tr.segs.length - 1 || (d > 0 && pos < o + d)) return k;
+      o += d;
+    }
+    return 0;
+  }
+  function trackDur(tr) {
+    let sum = 0, any = false;
+    tr.segs.forEach((sg, k) => { const d = segDur(tr, k); if (d > 0) { sum += d; any = true; } });
+    return any ? sum : (tr.dur || 0);
+  }
   function renderDurations() {
     tracks.forEach((tr, i) => {
       const el = $("a-d-" + i);
-      if (el) el.textContent = durs[tr.file] || tr.dur ? fmt(durs[tr.file] || tr.dur) : "–:––";
+      const d = trackDur(tr);
+      if (el) el.textContent = d ? fmt(d) : "–:––";
     });
   }
+  /* 整首多长（不是当前这一段多长） */
   function duration() {
-    if (isFinite(audio.duration) && audio.duration > 0) return audio.duration;
     const tr = tracks[cur];
-    return tr ? (durs[tr.file] || tr.dur || 0) : 0;
+    return tr ? trackDur(tr) : 0;
   }
+  /* 量到的时长按“文件”记 */
   function rememberDur() {
-    const tr = tracks[cur];
+    const sg = tracks[cur] && tracks[cur].segs[curSeg];
     const d = audio.duration;
-    if (!tr || !isFinite(d) || d <= 0 || Math.abs((durs[tr.file] || 0) - d) < 0.5) return;
-    durs[tr.file] = Math.round(d * 100) / 100;
+    if (!sg || !isFinite(d) || d <= 0 || Math.abs((durs[sg.file] || 0) - d) < 0.5) return;
+    durs[sg.file] = Math.round(d * 100) / 100;
     writeJson(DUR_KEY, durs);
     renderDurations();
   }
@@ -246,27 +289,42 @@ const LUNAR = [
   function releaseCur() { if (curUrl) { releaseUrl(curUrl); curUrl = ""; } }
   function releaseNext() { if (nextInfo) { releaseUrl(nextInfo.url); nextInfo = null; } }
 
-  /* ---------- 换一首（pos = 从哪里开始；autoplay = 马上放） ---------- */
-  function applyPosLater() {
+  /* ---------- 换一首（pos = 整首里从哪里开始；autoplay = 马上放） ---------- */
+  function applyPosLater(exact) {
     const tok = loadToken;
     const apply = () => {
       if (tok !== loadToken) return;
       const p = wantPos;
       wantPos = 0;
-      const d = duration();
-      if (p > 0 && (!d || p < d - 2)) { try { audio.currentTime = p; } catch (e) { /* 还没准备好：从头放 */ } }
+      /* 这一段多长 */
+      const d = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (tracks[cur] ? segDur(tracks[cur], curSeg) : 0);
+      /* 用户拖过去的（exact）：就落到拖的那个位置，哪怕离末尾不到 2 秒；这一段后面还有下一段的也一样（前一段的末尾不算整首的末尾）；
+         接着上次放的、又是整首的最后一段、离末尾不到 2 秒：从头放 */
+      const last = !tracks[cur] || curSeg >= tracks[cur].segs.length - 1;
+      if (p > 0 && (exact || !d || !last || p < d - 2)) { try { audio.currentTime = p; } catch (e) { /* 还没准备好：从头放 */ } }
     };
     if (audio.readyState >= 1) apply(); else audio.addEventListener("loadedmetadata", apply, { once: true });
   }
-  async function load(i, pos, autoplay) {
+  /* pos 是整首里的位置：先算出它在第几段里，再放那一段 */
+  async function load(i, pos, autoplay, exact) {
     if (!tracks.length) return;
     if (i < 0) i = tracks.length - 1;
     if (i >= tracks.length) i = 0;
     cur = i;
     const tr = tracks[cur];
+    pos = Math.max(0, +pos || 0);
+    /* 接着上次放的，而上次已经放到整首的末尾（离末尾不到 2 秒，等于放完了）：从整首的开头放。多段的要在这里改，
+       不然会变成从最后一段的开头放 */
+    const total0 = trackDur(tr);
+    if (!exact && tr.segs.length > 1 && total0 > 0 && pos >= total0 - 2) pos = 0;
+    const k = segIndexAt(tr, pos);
+    const start = segOffset(tr, k);
+    curSeg = k;
+    segStart = start;
+    const sg = tr.segs[curSeg];
     if (store.wake) store.wake();                            /* 换歌了：上一首如果还等着存，现在可以存了 */
     const tok = ++loadToken;
-    wantPos = Math.max(0, +pos || 0);
+    wantPos = Math.max(0, (+pos || 0) - segStart);           /* 这一段里从哪里开始 */
     netFails = 0;
     failing = false;
     clearTimeout(retryTimer);
@@ -274,22 +332,22 @@ const LUNAR = [
     seeking = false;
     /* 先等一下“手机里有没有存好的副本”这个答案（最多 2.5 秒） */
     let url = "", local = false;
-    if (nextInfo && nextInfo.key === tr.key) {
-      url = nextInfo.url; nextInfo = null; local = true;      /* 已经提前备好的下一首 */
+    if (nextInfo && nextInfo.key === sg.key) {
+      url = nextInfo.url; nextInfo = null; local = true;      /* 已经提前备好的（下一段，或者下一首） */
     } else {
       await store.whenReady();                                 /* 先等“手机里有没有存好的副本”这个答案（最多 2.5 秒） */
       if (tok !== loadToken) return;
-      const b = await store.blob(tr.key);
+      const b = await store.blob(sg.key);
       if (tok !== loadToken) return;                           /* 期间又换了别的：这次作罢 */
       releaseNext();
       releaseCur();
-      if (b) { url = URL.createObjectURL(b); local = true; } else url = netUrl(tr.file);
+      if (b) { url = URL.createObjectURL(b); local = true; } else url = netUrl(sg.file);
     }
     curUrl = local ? url : "";
     usingLocal = local;
     audio.src = url;
     audio.load();
-    applyPosLater();
+    applyPosLater(exact);
     renderCur();
     updateSeek();
     setMediaSession();
@@ -298,10 +356,13 @@ const LUNAR = [
   function play() {
     if (cur < 0) return;
     const tr = tracks[cur];
+    const sg = tr.segs[curSeg] || tr.segs[0];
+    /* 整首放完了（只播放一次、放到头）再点 ▶：从整首的开头放。现在停在最后一段的末尾，直接播只会把这一段再放一遍 */
+    if (audio.ended && curSeg > 0) { load(cur, 0, true); return; }
     /* 没放出来过（“连不上”）：播放位置回到上次要放的地方（出错后播放器自己的位置已经清零了） */
-    const pos = audio.error ? (wantPos || state.pos || 0) : (audio.currentTime || 0);
-    /* 这一首是联网放的、现在停着，而它已经存到手机里了：换成手机里的副本，从停下的地方接着放（后面就不走流量了） */
-    if (tr && !usingLocal && !nextInfo && audio.paused && store.has(tr.key)) { load(cur, pos, true); return; }
+    const pos = audio.error ? (wantPos || Math.max(0, state.pos - segStart) || 0) : (audio.currentTime || 0);
+    /* 这一段是联网放的、现在停着，而它已经存到手机里了：换成手机里的副本，从停下的地方接着放（后面就不走流量了） */
+    if (tr && !usingLocal && !nextInfo && audio.paused && store.has(sg.key)) { load(cur, segStart + pos, true); return; }
     if (store.wake) store.wake();
     wantPlay = true;
     if (audio.error) {
@@ -328,36 +389,57 @@ const LUNAR = [
     });
   }
   function toggle() { if (cur < 0) return; if (audio.paused || audio.ended) play(); else audio.pause(); }
+  /* t 是整首里的位置：落在现在这一段里就直接跳；落在另一段里就换那一段来放 */
   function seekTo(t) {
+    if (cur < 0) return;
+    const tr = tracks[cur];
     const d = duration();
     if (d) t = Math.min(Math.max(0, d - 0.2), t);
-    try { audio.currentTime = t; } catch (e) { /* 还没准备好 */ }
+    if (segIndexAt(tr, t) === curSeg) {
+      try { audio.currentTime = t - segStart; } catch (e) { /* 还没准备好 */ }
+    } else {
+      load(cur, t, wantPlay || !audio.paused, true);
+    }
     updateSeek();
     pushPosition();
   }
-  const seekBy = (sec) => seekTo((audio.currentTime || 0) + sec);
+  const seekBy = (sec) => seekTo(segStart + (audio.currentTime || 0) + sec);
   function nextIndex() { return cur + 1 < tracks.length ? cur + 1 : 0; }
   function prev() {
-    if ((audio.currentTime || 0) > 3) seekTo(0); else load(cur - 1, 0, wantPlay || !audio.paused);
+    if (segStart + (audio.currentTime || 0) > 3) seekTo(0); else load(cur - 1, 0, wantPlay || !audio.paused);
   }
   const next = () => load(cur + 1, 0, wantPlay || !audio.paused);
 
-  /* 快放完时把下一首的副本先备好，换歌时不用等 */
+  /* 这一段放完之后接着放的文件：这首还有下一段就是下一段；没有的话——列表循环是下一首的第一段，
+     单曲循环是这首的第一段，只播放一次没有下一个 */
+  function nextFileKey() {
+    const tr = tracks[cur];
+    if (!tr) return "";
+    if (curSeg < tr.segs.length - 1) return tr.segs[curSeg + 1].key;
+    if (state.loop === "once") return "";
+    if (state.loop === "one") return tr.segs.length > 1 ? tr.segs[0].key : "";
+    return tracks[nextIndex()].segs[0].key;
+  }
+  /* 快放完时把“下一个要放的文件”的副本先备好（下一段，或者下一首），换的时候不用等 */
   function maybePrepareNext() {
-    const d = duration();
-    if (cur < 0 || nextPrepared === cur || !d || audio.currentTime < d - 12) return;
-    nextPrepared = cur;
-    const tr = tracks[nextIndex()];
-    if (!tr || !store.has(tr.key)) return;
-    const from = cur;
-    store.blob(tr.key).then((b) => {
-      if (!b || cur !== from) return;                          /* 期间换歌了：这份不用了 */
+    if (cur < 0) return;
+    const d = segDur(tracks[cur], curSeg);
+    const mark = cur + ":" + curSeg;
+    if (nextPrepared === mark || !d || audio.currentTime < d - 12) return;
+    nextPrepared = mark;
+    const key = nextFileKey();
+    if (!key || !store.has(key)) return;
+    const from = cur, fromSeg = curSeg;
+    store.blob(key).then((b) => {
+      if (!b || cur !== from || curSeg !== fromSeg) return;    /* 期间换歌了：这份不用了 */
       releaseNext();
-      nextInfo = { key: tr.key, url: URL.createObjectURL(b) };
+      nextInfo = { key, url: URL.createObjectURL(b) };
     }).catch(() => {});
   }
 
   function onEnded() {
+    const tr = tracks[cur];
+    if (tr && curSeg < tr.segs.length - 1) { load(cur, segStart + segDur(tr, curSeg), true); return; }   /* 这首还有下一段：接着放，不算放完 */
     if (state.loop === "one") { seekTo(0); play(); return; }
     if (state.loop === "once") {
       /* 只播放一次：放完就停。下次打开（或者再点 ▶）从头放 */
@@ -371,17 +453,18 @@ const LUNAR = [
   }
   function onError() {
     if (cur < 0 || !audio.error) return;
-    const tr = tracks[cur];
-    const pos = isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : (wantPos || state.pos || 0);
+    const tr = tracks[cur], seg = curSeg;                  /* 出错的是哪一首的哪一段：过一会儿重试的时候还在这一段才重试 */
+    const sg = tr.segs[seg] || tr.segs[0];
+    const pos = isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : (wantPos || Math.max(0, state.pos - segStart) || 0);
     if (usingLocal) {
-      /* 手机里的副本有问题：删掉重存，这一首改走网络，接着刚才的位置放 */
-      store.markBad(tr.key);
+      /* 手机里的副本有问题：删掉重存，这一段改走网络，接着刚才的位置放 */
+      store.markBad(sg.key);
       usingLocal = false;
       releaseCur();
       failing = true;
       clearTimeout(retryTimer);
       wantPos = pos;
-      audio.src = netUrl(tr.file);
+      audio.src = netUrl(sg.file);
       audio.load();
       applyPosLater();
       if (wantPlay || !audio.paused) { wantPlay = true; startAudio(); }
@@ -397,7 +480,7 @@ const LUNAR = [
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
         retryTimer = 0;
-        if (cur < 0 || tracks[cur] !== tr) return;            /* 期间换歌了：这次作罢 */
+        if (cur < 0 || tracks[cur] !== tr || curSeg !== seg) return;   /* 期间换歌了、或者换到另一段了：这次作罢 */
         wantPos = pos;
         audio.load();
         applyPosLater();
@@ -431,11 +514,12 @@ const LUNAR = [
   }
   function updateSeek() {
     const d = duration();
-    const p = d > 0 ? Math.min(1, (audio.currentTime || 0) / d) : 0;
+    const pos = segStart + (audio.currentTime || 0);          /* 整首里的位置 */
+    const p = d > 0 ? Math.min(1, pos / d) : 0;
     if (!seeking) {
       seek.value = String(Math.round(p * 1000));
       seek.style.setProperty("--p", (p * 100).toFixed(2) + "%");
-      $("a-cur").textContent = fmt(audio.currentTime || 0);
+      $("a-cur").textContent = fmt(pos);
     }
     $("a-dur").textContent = d > 0 ? fmt(d) : "–:––";
   }
@@ -445,14 +529,23 @@ const LUNAR = [
     const el = $("a-offline-hint");
     if (!el || !tracks.length || !s.total) return;
     $("a-list-sub").textContent = tracks.length + " 首";
+    /* 按“首”数（这首的每个文件都存好了才算这一首存好）；存到多少 MB 照旧 */
+    const per = s.per || {};
+    let done = 0;
+    for (const tr of tracks) {
+      let all = true;
+      for (const sg of tr.segs) if (!(per[sg.key] && per[sg.key].done)) all = false;
+      if (all) done += 1;
+    }
+    const total = tracks.length;
     let t = "";
     if (s.ok) {
       const b = s.blocker;
-      if (b === "space") t = "手机存储空间不足，音频只加载了 " + s.done + "/" + s.total + " 首";
-      else if (b === "saver") t = "系统开着省流量模式，音频暂不预加载（已加载 " + s.done + "/" + s.total + " 首）";
+      if (b === "space") t = "手机存储空间不足，音频只加载了 " + done + "/" + total + " 首";
+      else if (b === "saver") t = "系统开着省流量模式，音频暂不预加载（已加载 " + done + "/" + total + " 首）";
       else if (b !== "noplay" && b !== "unsupported" && b !== "paused") {
-        if (s.done >= s.total) t = "音频预加载完毕";
-        else t = "音频预加载中：" + s.done + "/" + s.total + " 首（" + mb(s.bytes) + " MB）";   /* MB 数连存到一半的也算，才会一直往前走 */
+        if (done >= total) t = "音频预加载完毕";
+        else t = "音频预加载中：" + done + "/" + total + " 首（" + mb(s.bytes) + " MB）";   /* MB 数连存到一半的也算，才会一直往前走 */
       }
     }
     el.textContent = t;
@@ -467,7 +560,8 @@ const LUNAR = [
         if (b.start(i) <= audio.currentTime && b.end(i) >= audio.currentTime) { ahead = b.end(i) - audio.currentTime; break; }
       }
     } catch (e) { /* 忽略 */ }
-    return { playing: !audio.paused && !audio.ended, paused: audio.paused, local: usingLocal, ahead, cur: cur >= 0 ? tracks[cur].file : "" };
+    const sg = cur >= 0 && tracks[cur] && tracks[cur].segs[curSeg] ? tracks[cur].segs[curSeg] : null;
+    return { playing: !audio.paused && !audio.ended, paused: audio.paused, local: usingLocal, ahead, cur: sg ? sg.file : "" };   /* 正在放的是哪一个文件 */
   }
 
   /* ---------- 锁屏 / 通知栏上的控制和曲目信息 ---------- */
@@ -484,7 +578,7 @@ const LUNAR = [
     if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
     const d = duration();
     if (!d) return;
-    try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: audio.playbackRate || 1, position: Math.min(audio.currentTime || 0, d) }); } catch (e) { /* 忽略 */ }
+    try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: audio.playbackRate || 1, position: Math.min(segStart + (audio.currentTime || 0), d) }); } catch (e) { /* 忽略 */ }
   }
   function setupMediaSession() {
     if (!("mediaSession" in navigator)) return;
@@ -635,7 +729,10 @@ const LUNAR = [
     audio.addEventListener("playing", () => { failing = false; netFails = 0; setPill("播放中", false); renderPlay(false); });
     audio.addEventListener("pause", () => {
       if (failing) return;                 /* 放不出来时浏览器自己补发的“暂停”：不算，重试还在继续 */
-      if (audio.ended && state.loop === "once") { onEnded(); return; }   /* 只播放一次、放到头了：显示“播完了”（有的浏览器先报暂停、后报放完） */
+      if (audio.ended) {                                                 /* 放到一个文件的末尾了：接下一段、换下一首、还是停下，都由 ended 那边决定，这里不算暂停 */
+        if (curSeg >= tracks[cur].segs.length - 1 && state.loop === "once") onEnded();   /* 只播放一次、整首放到头了：显示“播完了”（有的浏览器先报暂停、后报放完） */
+        return;
+      }
       wantPlay = false; setPill("已暂停", false); renderPlay(true); saveState(); if (store.wake) store.wake();
     });
     audio.addEventListener("waiting", () => { if (wantPlay) setPill("加载中…", true); });
@@ -680,16 +777,23 @@ const LUNAR = [
     await loadList();
     renderList();
     store.onStatus(renderStore);
-    store.init(tracks, probe);
-    const i = Number.isInteger(state.i) && state.i >= 0 && state.i < tracks.length ? state.i : 0;
+    store.init(tracks.reduce((a, tr) => a.concat(tr.segs), []), probe);   /* 预存按文件算：每个文件各存各的 */
+    let i = Number.isInteger(state.i) && state.i >= 0 && state.i < tracks.length ? state.i : 0;
+    let pos = +state.pos || 0;
+    if (Number.isInteger(state.i) && state.i >= tracks.length) {
+      /* 以前记的那一首现在没有了（最长的那首从“上、下两条”并回了一条）：放并回来的那一首、位置接着；别的情况从第一首来 */
+      if (state.i === 6 && tracks.length === 6 && tracks[5].segs.length === 2) { i = 5; pos += segDur(tracks[5], 0); }
+      else { i = 0; pos = 0; }
+    }
     /* 以前放过：接着上次的位置放（浏览器不让自动出声，就停在那里等点 ▶）；第一次来、或者只是打开过没放过：停在第一首等用户点 */
-    load(i, state.pos, state.seen);
+    load(i, pos, state.seen);
   })();
 
   /* 测试和排查用 */
   window.__audio = {
     get cur() { return cur; }, get local() { return usingLocal; },
-    state: () => ({ cur, local: usingLocal, paused: audio.paused, ended: audio.ended, t: audio.currentTime, d: audio.duration, rs: audio.readyState, err: audio.error ? audio.error.code : 0,
+    state: () => ({ cur, seg: curSeg, nseg: cur >= 0 && tracks[cur] ? tracks[cur].segs.length : 0, g: segStart + (audio.currentTime || 0), gd: duration(),
+                    local: usingLocal, paused: audio.paused, ended: audio.ended, t: audio.currentTime, d: audio.duration, rs: audio.readyState, err: audio.error ? audio.error.code : 0,
                     wantPlay, netFails, failing, seen: state.seen, loop: state.loop, preload: audio.preload, ns: audio.networkState, src: (audio.currentSrc || "").slice(0, 40), pill: $("a-pill").hidden ? "" : $("a-pill").textContent }),
     store: () => (store ? store.debug() : null),
     /* 测试用：跳到第 t 秒 */

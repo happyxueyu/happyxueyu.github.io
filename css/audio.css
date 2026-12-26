@@ -27,10 +27,6 @@
   outline: none;
 }
 #a-screen:focus-visible { box-shadow: 0 0 0 3px var(--accent), 0 18px 46px rgba(0, 0, 0, 0.5); }
-/* 老内核（百度/夸克等）不支持 aspect-ratio：用 padding-top 撑出 16:9 */
-@supports not (aspect-ratio: 1) {
-  #a-screen { height: 0; padding-top: 56.25%; }
-}
 /* 垫在后面的一层：同一张图放大、模糊。图和框的比例一样（16:9）时完全被盖住，看不见；
    万一以后换了长宽比不同的图，多出来的边用它垫着，不会露底色 */
 #a-bg-fill {
@@ -312,20 +308,127 @@ li.on .a-no { color: #b9aeff; }
 .audio-page #install-btn { margin-top: 16px; }
 .audio-page #a-offline-hint { text-align: center; }   /* 和播放页那行一样居中 */
 
-/* ---------- 手机：排得紧凑一点 ---------- */
+/* ---------- 手机：一屏放完（不用滚动）----------
+   整页竖着排成一列，高度正好是一屏。其余东西各自的大小是定的，播放屏（背景图）占剩下的高度：
+   屏幕高它就大（最大到整行宽），屏幕矮它就自己变小——图还是 16:9，不裁、不留边。
+   每一样东西的大小和间距在下面单独列着（--a-…），想调哪一样改哪一个。屏幕矮的手机、屏幕高的手机各另有一档，在后面。 */
 @media (max-width: 520px) {
-  .audio-page { padding: 14px 12px calc(76px + env(safe-area-inset-bottom)); }
-  #a-screen { border-radius: 14px; }
-  #a-title { margin-top: 12px; font-size: 16px; }
-  #a-seek { height: 34px; }
-  .a-ctrls { gap: 8px; margin-top: 6px; }
-  .a-small { width: 40px; height: 40px; }
-  .a-nav { width: 48px; height: 48px; }
-  #a-play { width: 64px; height: 64px; }
-  .a-lt b { font-size: 13px; }
-  #a-tracks li { font-size: 12px; padding: 6px 4px; gap: 6px; }
-  .a-no { width: 18px; font-size: 11px; }
-  .a-d { font-size: 11px; }
+  .audio-page {
+    --a-pad-top: 10px;                                     /* 最上面留多少 */
+    --a-pad-x: 12px;                                       /* 左右留多少 */
+    --a-title-size: 15px;  --a-title-lh: 1.4;              /* 顶上的标题 */
+    --a-clock-size: 32px;  --a-clock-lh: 1.2;              /* 时钟 */
+    --a-date-size: 13px;   --a-date-lh: 1.4;               /* 日期 */
+    --a-screen-top: 8px;                                   /* 日期和播放屏之间 */
+    --a-screen-min: 96px;                                  /* 播放屏最矮多少 */
+    --a-name-size: 16px;   --a-name-lh: 1.4;               /* 曲名 */
+    --a-name-top: 8px;                                     /* 播放屏和曲名之间 */
+    --a-seek-h: 26px;                                      /* 进度条这一行（手指要按得住） */
+    --a-times-size: 12px;  --a-times-top: -3px;            /* 进度条下面两个时间 */
+    --a-play-size: 54px; --a-nav-size: 46px; --a-small-size: 40px;   /* 播放键 */
+    --a-ctrl-gap: 10px; --a-ctrl-top: 4px;                 /* 播放键之间、上面留多少 */
+    --a-list-top: 8px; --a-list-pad: 4px 6px 3px;          /* 播放列表 */
+    --a-lt-size: 13.5px; --a-lt-pad: 3px 4px 5px;          /* 列表的标题行 */
+    --a-row-size: 13px; --a-row-pad: 4px; --a-row-gap: 8px;   /* 列表每一行 */
+    --a-foot-top: 8px;                                     /* 最下面那一行（添加到桌面、预加载状态） */
+    --a-note-size: 12px; --a-note-y: 4px;                  /* 最底下的说明 */
+  }
+  .audio-body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  .audio-page {
+    flex: 1 0 auto;
+    width: 100%;                                          /* 整行宽（排成一列以后，光靠自动留边它只会和内容一样宽） */
+    display: flex;
+    flex-direction: column;
+    padding: var(--a-pad-top) var(--a-pad-x) 4px;
+  }
+  .a-top #site-title { font-size: var(--a-title-size); line-height: var(--a-title-lh); }
+  .a-top #clock { font-size: var(--a-clock-size); line-height: var(--a-clock-lh); letter-spacing: 1px; }
+  .a-top #date-line { font-size: var(--a-date-size); line-height: var(--a-date-lh); }
+  #a-screen {
+    flex: 1 1 0;                                           /* 占剩下的高度 */
+    min-height: var(--a-screen-min);
+    max-height: calc((100vw - 2 * var(--a-pad-x)) * 9 / 16);   /* 最宽到整行 */
+    width: auto;
+    align-self: center;
+    margin: var(--a-screen-top) 0 0;
+    border-radius: 14px;
+  }
+  #a-title { margin: var(--a-name-top) 2px 0; font-size: var(--a-name-size); line-height: var(--a-name-lh); }
+  #a-seek { height: var(--a-seek-h); margin-top: 0; }
+  .a-times { margin: var(--a-times-top) 2px 0; font-size: var(--a-times-size); line-height: 1.3; }
+  .a-ctrls { gap: var(--a-ctrl-gap); margin: var(--a-ctrl-top) 0 0; }
+  .a-small { width: var(--a-small-size); height: var(--a-small-size); }
+  .a-nav { width: var(--a-nav-size); height: var(--a-nav-size); }
+  #a-play { width: var(--a-play-size); height: var(--a-play-size); }
+  .a-list { margin-top: var(--a-list-top); padding: var(--a-list-pad); border-radius: 12px; }
+  .a-list header { gap: 8px; padding: var(--a-lt-pad); }
+  .a-lt { padding: 0; }
+  .a-lt b { font-size: var(--a-lt-size); }
+  #a-tracks li { font-size: var(--a-row-size); padding: var(--a-row-pad); gap: var(--a-row-gap); }
+  .a-no { width: 20px; font-size: 11.5px; }
+  .a-d { font-size: 11.5px; }
+  /* 最下面一行：添加到手机桌面、预加载状态并排（字长了自动换行） */
+  /* 这一行不折行：键不缩，预加载状态放不下时末尾用“…”收住（折成两行的话，最小的手机会超过一屏） */
+  .a-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: var(--a-foot-top); min-width: 0; }
+  .audio-page #install-btn { margin: 0; padding: 3px 10px; font-size: 12px; flex: 0 0 auto; white-space: nowrap; }
+  .audio-page #a-offline-hint { margin-top: 0; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 最底下的说明：跟在内容后面（一屏放得下，不用一直悬在底下） */
+  .audio-body #note {
+    position: static;
+    font-size: var(--a-note-size);
+    line-height: 1.35;
+    padding: var(--a-note-y) 8px calc(var(--a-note-y) + env(safe-area-inset-bottom));
+    background: transparent;
+    border-top: 0;
+    backdrop-filter: none;
+  }
+}
+
+/* 屏幕矮的手机（一屏不到 660 像素高）：每一样再收一点 */
+@media (max-width: 520px) and (max-height: 660px) {
+  .audio-page {
+    --a-pad-top: 6px;
+    --a-title-size: 14px;  --a-title-lh: 1.35;
+    --a-clock-size: 26px;  --a-clock-lh: 1.15;
+    --a-date-size: 12px;   --a-date-lh: 1.35;
+    --a-screen-top: 6px;
+    --a-name-size: 15px;   --a-name-top: 6px;
+    --a-seek-h: 24px;
+    --a-times-size: 11.5px;
+    --a-play-size: 48px; --a-nav-size: 42px; --a-small-size: 38px; --a-ctrl-top: 2px;
+    --a-list-top: 6px; --a-list-pad: 3px 6px 2px;
+    --a-lt-size: 13px; --a-lt-pad: 2px 4px 4px;
+    --a-row-size: 12.5px; --a-row-pad: 3px;
+    --a-foot-top: 6px;
+  }
+}
+
+/* 屏幕特别矮的（一屏不到 540 像素高，比如 4 英寸的老手机在微信里）：再紧一档，播放屏最矮 76 像素 */
+@media (max-width: 520px) and (max-height: 540px) {
+  .audio-page {
+    --a-pad-top: 4px;
+    --a-clock-size: 23px;
+    --a-screen-min: 76px;
+    --a-seek-h: 22px;
+    --a-play-size: 44px; --a-nav-size: 38px;
+    --a-list-top: 4px;
+    --a-row-pad: 2px;
+    --a-foot-top: 4px;
+  }
+}
+
+/* 屏幕高的手机（一屏 740 像素以上）：放宽一点，还是一屏 */
+@media (max-width: 520px) and (min-height: 740px) {
+  .audio-page {
+    --a-pad-top: 16px;
+    --a-clock-size: 38px;
+    --a-screen-top: 12px;
+    --a-name-size: 17px; --a-name-top: 10px;
+    --a-seek-h: 28px;
+    --a-play-size: 60px; --a-nav-size: 50px; --a-small-size: 42px; --a-ctrl-top: 6px;
+    --a-list-top: 10px; --a-row-pad: 6px;
+    --a-foot-top: 10px;
+  }
 }
 
 /* ---------- 电脑：放大一点 ---------- */
@@ -345,4 +448,8 @@ li.on .a-no { color: #b9aeff; }
 
 @media (prefers-reduced-motion: reduce) {
   #a-play.is-pulse, #a-pill.is-wait::before { animation: none; }
+}
+/* 老内核（百度/夸克等）不支持 aspect-ratio：用 padding-top 撑出 16:9（手机上也不缩小，整行宽） */
+@supports not (aspect-ratio: 1) {
+  #a-screen { height: 0; padding-top: 56.25%; flex: none; width: 100%; }
 }
