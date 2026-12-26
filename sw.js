@@ -1,11 +1,13 @@
 /* ==========================================================
-   绮捐繘缇ゅ伐鍏风娴嬭瘯 鈥?Service Worker
-   鏂囨。涓庝唬鐮侊紙html/js/css/json锛夛細缃戠粶浼樺厛 鈫?缂撳瓨鍏滃簳锛堟洿鏂板嵆鏃跺彲瑙侊級
-   鍥剧墖涓庤棰戠瓑澶ф枃浠讹細缂撳瓨浼樺厛锛堢绾垮彲鐢ㄣ€佺渷娴侀噺锛?
+   个人工具箱（测试）— Service Worker
+   文档与代码（html/js/css/json）：缓存优先秒开 + 后台静默更新（stale-while-revalidate，更新下一次打开可见）
+   config.json：网络优先（最多等 2 秒），取不到才用缓存
+   图片与图标：缓存优先（离线可用）
+   视频 / 音频文件不经过这里：由页面自己的预存（js/offline.js、js/audio-store.js）管，交给浏览器直接取
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v62";
+const CACHE = "jjq-toolbox-v63";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -21,6 +23,18 @@ const PRECACHE = [
   "./js/devstat.js",
   "./js/stats.js",
   "./js/admin.js",
+  /* 个人音频播放器（audio.html）：页面、清单、样式、程序、图标、背景图；音频文件本身不在这里 */
+  "./audio.html",
+  "./manifest-audio.json",
+  "./audio.json",
+  "./css/audio.css",
+  "./js/audio-store.js",
+  "./js/audio.js",
+  "./icons/icon-a-192.png",
+  "./icons/icon-a-512.png",
+  "./icons/icon-am-192.png",
+  "./icons/icon-am-512.png",
+  "./test-media/audio-bg.jpg",
 ];
 
 self.addEventListener("install", (e) => {
@@ -39,8 +53,8 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-/* 鏂囨。/浠ｇ爜绫伙細缂撳瓨浼樺厛绉掑紑 + 鍚庡彴闈欓粯鏇存柊锛坰tale-while-revalidate锛夈€?
-   鍘熺綉缁滀紭鍏堝湪绾胯矾鎷ュ牭鏃朵細璁╅〉闈㈡寕浣忓嚑鍗佺鐧藉睆 */
+/* 文档/代码类：缓存优先秒开 + 后台静默更新（stale-while-revalidate）
+   原来是网络优先：线路拥堵时会让页面挂住几十秒白屏 */
 function staleWhileRevalidate(request) {
   return caches.match(request).then((hit) => {
     const bg = fetch(request).then((res) => {
@@ -77,7 +91,7 @@ function networkFirst(request) {
     });
   });
 }
-/* 澶ф枃浠讹紙瑙嗛/鍥剧墖锛夛細缂撳瓨浼樺厛 */
+/* 大文件（视频/图片）：缓存优先 */
 function cacheFirst(request) {
   return caches.match(request, { ignoreSearch: true }).then((hit) => {
     if (hit) return hit;
@@ -99,6 +113,10 @@ self.addEventListener("fetch", (e) => {
      经 Service Worker 中转的范围请求会间歇性出现"有响应头却不出数据"的卡死，
      而且分段响应(206)本来也无法写入缓存，中转没有任何好处 */
   if (e.request.headers.has("range")) return;
+
+  /* 音频播放器的音频文件（audio/ 目录）也不经过这里：它们由页面自己预存到本机（js/audio-store.js），
+     这里再存一份既占地方又多余 */
+  if (/^\/audio\//.test(url.pathname)) return;
 
   const isDocLike =
     e.request.mode === "navigate" ||

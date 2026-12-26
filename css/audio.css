@@ -1,0 +1,335 @@
+/* ==========================================================
+   个人音频播放器（audio.html）的样式；配色、字体、按钮提示条来自 style.css
+   从上到下：播放屏 → 曲名和进度 → 播放键 → 播放列表 → 添加至手机桌面
+   ========================================================== */
+
+.audio-body { text-align: left; }
+.audio-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 16px calc(66px + env(safe-area-inset-bottom));   /* 底下多留一点，别被最下面那行说明盖住 */
+}
+
+/* ---------- 播放屏：背景图（16:9）。框也是 16:9：图铺满整个屏，一点不裁、不留边 ---------- */
+#a-screen {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #e9a800;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  outline: none;
+}
+#a-screen:focus-visible { box-shadow: 0 0 0 3px var(--accent), 0 18px 46px rgba(0, 0, 0, 0.5); }
+/* 老内核（百度/夸克等）不支持 aspect-ratio：用 padding-top 撑出 16:9 */
+@supports not (aspect-ratio: 1) {
+  #a-screen { height: 0; padding-top: 56.25%; }
+}
+/* 垫在后面的一层：同一张图放大、模糊。图和框的比例一样（16:9）时完全被盖住，看不见；
+   万一以后换了长宽比不同的图，多出来的边用它垫着，不会露底色 */
+#a-bg-fill {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  filter: blur(26px) saturate(1.3) brightness(0.9);
+}
+#a-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#a-pill {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #fff;
+  background: rgba(124, 108, 255, 0.92);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+#a-pill::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+#a-pill.is-wait::before { animation: a-blink 1s infinite; }
+@keyframes a-blink { 50% { opacity: 0.15; } }
+
+
+/* ---------- 顶部：标题、时钟、日期（和播放页同款样式，居中） ---------- */
+.a-top { text-align: center; }
+
+/* ---------- 牌子上的日期：盖在图上，随图一起缩放 ---------- */
+#a-date { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* 背景图换成没有牌子的图时，给 #a-screen 加上 no-plate：就不叠日期了 */
+#a-screen.no-plate #a-date { display: none; }
+#a-date text { text-anchor: middle; }
+.ad-num { font: 700 43px "Times New Roman", Times, Georgia, "Songti SC", SimSun, serif; fill: #eedf69; }
+.ad-year { font-size: 31px; }
+.ad-cjk { font: 700 32px "Songti SC", "STSong", SimSun, "Noto Serif CJK SC", "Source Han Serif SC", serif; fill: #fefefe; }
+.ad-wk { font-size: 30px; }
+.ad-g { fill: #eedf69; }
+.ad-lunar { font: 31px "Kaiti SC", "STKaiti", KaiTi, "Songti SC", SimSun, "Noto Serif CJK SC", serif; fill: #fefefe; }
+/* ---------- 曲名、进度 ---------- */
+#a-title {
+  margin: 14px 4px 0;
+  font-size: 17px;
+  line-height: 1.5;
+  font-weight: 700;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+#a-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin: 6px 0 0;
+  background: transparent;
+  cursor: pointer;
+  --p: 0%;
+}
+#a-seek::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p), rgba(255, 255, 255, 0.14) var(--p));
+}
+#a-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+#a-seek::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+#a-seek::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+#a-seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
+.a-times {
+  display: flex;
+  justify-content: space-between;
+  margin: -2px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 播放键 ---------- */
+.a-ctrls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 8px 0 4px;
+}
+.a-ctrls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  font: inherit;
+  transition: background 0.2s, transform 0.1s;
+}
+.a-ctrls button:active { transform: scale(0.94); }
+.a-ctrls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.a-ctrls svg { display: block; }
+.a-small { width: 42px; height: 42px; background: transparent !important; color: var(--muted); }
+.a-small:hover { color: var(--text); }
+.a-small.is-on { color: var(--accent); }
+.a-small svg { width: 22px; height: 22px; }
+.a-nav { width: 52px; height: 52px; }
+.a-nav svg { width: 26px; height: 26px; }
+#a-play {
+  width: 68px;
+  height: 68px;
+  background: var(--accent) !important;
+  color: #fff !important;
+  box-shadow: 0 8px 24px rgba(124, 108, 255, 0.4);
+}
+#a-play svg { width: 30px; height: 30px; }
+#a-play.is-pulse { animation: a-pulse 1.6s ease-out infinite; }
+@keyframes a-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(124, 108, 255, 0.55), 0 8px 24px rgba(124, 108, 255, 0.4); }
+  100% { box-shadow: 0 0 0 18px rgba(124, 108, 255, 0), 0 8px 24px rgba(124, 108, 255, 0.4); }
+}
+
+/* 音量条：电脑上鼠标移上去就出来；触屏上点喇叭键弹出 */
+.a-volwrap { position: relative; flex: none; }
+#a-vol-pop {
+  position: absolute;
+  right: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(50%);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #141a2e;
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: default;
+}
+#a-vol-pop::after {  /* 小三角 */
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: #141a2e;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transform: rotate(45deg);
+}
+#a-vol-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 130px;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --p: 90%;
+}
+#a-vol-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p), rgba(255, 255, 255, 0.16) var(--p));
+}
+#a-vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+#a-vol-range::-moz-range-track { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); }
+#a-vol-range::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
+#a-vol-range::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: #fff; }
+
+/* ---------- 播放列表 ---------- */
+.a-list {
+  margin-top: 14px;
+  padding: 8px 8px 3px;
+  background: #141a2e;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 14px;
+}
+.a-list header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 7px;
+}
+.a-lt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.a-lt b { flex: none; font-size: 14px; line-height: 1.4; white-space: nowrap; }
+.a-lt .a-sub {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.a-lt svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform 0.2s; }
+.a-list.is-col .a-lt svg { transform: rotate(-90deg); }
+#a-tracks { list-style: none; }
+#a-tracks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+#a-tracks li:hover { background: rgba(255, 255, 255, 0.03); }
+#a-tracks li.on { background: rgba(124, 108, 255, 0.14); border-top-color: transparent; }
+#a-tracks li.on + li { border-top-color: transparent; }
+.a-list.is-col #a-tracks { display: none; }
+.a-no { flex: none; width: 20px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+li.on .a-no { color: #b9aeff; }
+.a-t { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.a-d { flex: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+/* 添加至手机桌面按钮：沿用 style.css 里 #install-btn 的样子，在这里补一下外边距 */
+.audio-page #install-btn { margin-top: 16px; }
+.audio-page #a-offline-hint { text-align: center; }   /* 和播放页那行一样居中 */
+
+/* ---------- 手机：排得紧凑一点 ---------- */
+@media (max-width: 520px) {
+  .audio-page { padding: 14px 12px calc(76px + env(safe-area-inset-bottom)); }
+  #a-screen { border-radius: 14px; }
+  #a-title { margin-top: 12px; font-size: 16px; }
+  #a-seek { height: 34px; }
+  .a-ctrls { gap: 8px; margin-top: 6px; }
+  .a-small { width: 40px; height: 40px; }
+  .a-nav { width: 48px; height: 48px; }
+  #a-play { width: 64px; height: 64px; }
+  .a-lt b { font-size: 13px; }
+  #a-tracks li { font-size: 12px; padding: 6px 4px; gap: 6px; }
+  .a-no { width: 18px; font-size: 11px; }
+  .a-d { font-size: 11px; }
+}
+
+/* ---------- 电脑：放大一点 ---------- */
+@media (min-width: 700px) {
+  .audio-page { padding-top: 26px; }
+  #a-title { margin-top: 16px; font-size: 19px; }
+  .a-ctrls { gap: 18px; margin: 10px 0 6px; }
+  .a-small { width: 46px; height: 46px; }
+  .a-small svg { width: 24px; height: 24px; }
+  .a-nav { width: 58px; height: 58px; }
+  .a-nav svg { width: 28px; height: 28px; }
+  #a-play { width: 76px; height: 76px; }
+  #a-play svg { width: 34px; height: 34px; }
+  #a-pill { left: 12px; bottom: 12px; padding: 4px 12px; font-size: 13px; }
+  #a-tracks li { padding: 6px 8px; font-size: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #a-play.is-pulse, #a-pill.is-wait::before { animation: none; }
+}

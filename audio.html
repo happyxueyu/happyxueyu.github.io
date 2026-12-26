@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="个人音频播放器">
+  <title>个人音频播放器</title>
+  <link rel="icon" type="image/png" href="icons/icon-a-192.png">
+  <link rel="manifest" href="manifest-audio.json">
+  <meta name="theme-color" content="#0b0e17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="音频播放器">
+  <link rel="apple-touch-icon" href="icons/icon-a-192.png">
+  <link rel="preload" href="test-media/audio-bg.jpg" as="image">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/audio.css">
+</head>
+<body class="audio-body">
+  <main class="audio-page">
+    <!-- 顶部：和播放页一样的标题、时钟、日期（标题换成“个人音频播放器”） -->
+    <header class="a-top">
+      <h1 id="site-title">个人音频播放器</h1>
+      <div id="clock">--:--:--</div>
+      <div id="date-line">—</div>
+    </header>
+
+    <!-- 播放屏：背景图（点一下 = 播放 / 暂停）。右上角牌子上的日期是程序按当天叠上去的（js/audio.js） -->
+    <div id="a-screen" class="no-plate" role="button" tabindex="0" aria-label="播放 / 暂停">
+      <img id="a-bg-fill" alt="" aria-hidden="true" src="test-media/audio-bg.jpg">
+      <img id="a-bg" alt="" aria-hidden="true" src="test-media/audio-bg.jpg">
+      <!-- 牌子上的日期：位置（y 是字的底边）和字号都按原图（1920×1080）来写，图缩放多大字就跟着多大 -->
+      <svg id="a-date" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet" focusable="false" aria-hidden="true">
+        <text id="ad-year" class="ad-num ad-year" x="1804" y="69.3" textLength="68" lengthAdjust="spacingAndGlyphs">2026</text>
+        <text id="ad-m" class="ad-num" x="1806" y="120">1</text>
+        <text class="ad-cjk" x="1805" y="153.4">月</text>
+        <text id="ad-d" class="ad-num" x="1805" y="197">1</text>
+        <text class="ad-cjk" x="1805.5" y="232.9">日</text>
+        <text id="ad-w1" class="ad-cjk ad-wk" x="1806" y="290.2">星</text>
+        <text id="ad-w2" class="ad-cjk ad-wk" x="1806" y="320.2">期</text>
+        <text id="ad-w3" class="ad-cjk ad-wk ad-g" x="1805" y="354.2">日</text>
+        <text id="ad-lunar" class="ad-lunar" x="1661" y="150.5"><tspan x="1661" y="150.5">农</tspan></text>
+      </svg>
+      <span id="a-pill" hidden></span>
+    </div>
+
+    <h2 id="a-title">—</h2>
+
+    <!-- 进度条：可以拖着走 -->
+    <input id="a-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度">
+    <div class="a-times"><span id="a-cur">0:00</span><span id="a-dur">–:––</span></div>
+
+    <!-- 播放控制：循环方式、上一首、播放/暂停、下一首、音量 -->
+    <div class="a-ctrls">
+      <button id="a-loop" class="a-small" type="button" aria-label="播放方式：列表循环" title="播放方式：列表循环 / 单曲循环 / 只播放一次（点一下换一种）">
+        <svg id="a-ic-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+        <svg id="a-ic-one" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></svg>
+        <svg id="a-ic-once" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true"><path d="M3 12h13"/><path d="m12 8 4 4-4 4"/><path d="M21 5v14"/></svg>
+      </button>
+      <button id="a-prev" class="a-nav" type="button" aria-label="上一首" title="上一首">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg>
+      </button>
+      <button id="a-play" type="button" aria-label="播放" title="播放 / 暂停">
+        <svg id="a-ic-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="a-ic-pause" viewBox="0 0 24 24" fill="currentColor" style="display:none" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>
+      </button>
+      <button id="a-next" class="a-nav" type="button" aria-label="下一首" title="下一首">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.5-7z"/></svg>
+      </button>
+      <div class="a-volwrap" id="a-volwrap">
+        <button id="a-vol" class="a-small" type="button" aria-label="静音" title="音量">
+          <svg id="a-ic-vol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>
+          <svg id="a-ic-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6"/><path d="M17 9l6 6"/></svg>
+        </button>
+        <div id="a-vol-pop" hidden><input id="a-vol-range" type="range" min="0" max="100" step="1" aria-label="音量"></div>
+      </div>
+    </div>
+
+    <!-- 播放列表：点哪首放哪首 -->
+    <section class="a-list" id="a-list">
+      <header>
+        <button id="a-list-toggle" class="a-lt" type="button" aria-expanded="true" aria-controls="a-tracks">
+          <b>播放列表</b><span class="a-sub" id="a-list-sub"></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </header>
+      <ul id="a-tracks"></ul>
+    </section>
+
+    <!-- 一键添加到手机桌面（安卓支持一键；iOS/微信显示操作指引） -->
+    <button id="install-btn" type="button" hidden>📲 添加至手机桌面</button>
+
+    <!-- 音频预加载的状态（和播放页那行一样）：预加载中… → 预加载完毕 -->
+    <div class="hint muted" id="a-offline-hint" hidden></div>
+  </main>
+
+  <!-- 最底下的说明（和播放页同款） -->
+  <footer id="note">注：本音频为个人测试用途，若有侵权可联系
+    <a href="mailto:329665584@qq.com">329665584@qq.com</a>
+  </footer>
+
+  <div id="toast-container"></div>
+  <!-- 没按播放之前不预取音频（省流量）；点了播放，程序才把它改成边下边播 -->
+  <audio id="audio" preload="none"></audio>
+  <script src="js/audio-store.js"></script>
+  <script src="js/audio.js"></script>
+</body>
+</html>
