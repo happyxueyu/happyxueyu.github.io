@@ -1302,7 +1302,7 @@ function updateUI() {
     sbLabel.textContent = isTomorrow ? "明天将播放" : "下一场将播放";
     sbName.textContent = next.slot.name;
     sbTime.textContent = next.slot.time;
-    sbCountdown.textContent = `距自动播放还有 ${formatSpan(ms)}`;
+    sbCountdown.textContent = `还有 ${formatShortSpan(ms)}`;
     if (next.slot.audio) {
       const url = new URL(next.slot.audio, location.href).href;
       if (video.src !== url) video.src = next.slot.audio; /* 预载下一场音频（经视频元素） */
@@ -1324,15 +1324,7 @@ function updateUI() {
   }
 }
 
-function formatSpan(ms) {
-  if (ms < 0) ms = 0;
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  if (h > 0) return `${h} 小时 ${m} 分 ${sec} 秒`;
-  if (m > 0) return `${m} 分 ${sec} 秒`;
-  return `${sec} 秒`;
-}
-/* 播放器下面那一行用的简短说法：只到分（"12 小时 19 分"）；不到一小时只说分；不到一分才说秒 */
+/* 倒计时的简短说法：只到分（"12 小时 19 分"）；不到一小时只说分；不到一分才说秒 */
 function formatShortSpan(ms) {
   if (ms < 0) ms = 0;
   const s = Math.floor(ms / 1000);
