@@ -64,7 +64,7 @@
 .tab:hover { color: var(--text); border-color: var(--border-strong); }
 .tab.is-on { color: #fff; background: rgba(124, 108, 255, 0.3); border-color: rgba(124, 108, 255, 0.65); }
 
-.admin-main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 70px; }
+.admin-main { max-width: 2400px; margin: 0 auto; padding: 16px 20px 70px; } /* 用足屏幕宽度：查询统计的列表列多 */
 .panel {
   background: var(--card);
   border: 1px solid var(--border);
@@ -139,6 +139,14 @@
   box-shadow: 1px 0 0 var(--border);
 }
 .table-scroll .stat-table tbody tr:nth-child(even) td:first-child { background: #171c30; }
+/* 查询统计的两个列表（fit）：整张表都露出来 —— 宽度不够时文字折行，不留左右滚动的条；第一列也就不用固定了 */
+.table-scroll.fit { overflow-x: hidden; }
+.table-scroll.fit .stat-table th, .table-scroll.fit .stat-table td { padding: 4px 6px; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.table-scroll.fit .stat-table th.nw, .table-scroll.fit .stat-table td.nw { white-space: nowrap; }
+.table-scroll.fit .stat-table thead th:first-child { position: sticky; top: 0; background: #151a2c; }
+.table-scroll.fit .stat-table td:first-child { position: static; background: transparent; box-shadow: none; }
+.table-scroll.fit .stat-table tbody tr:nth-child(even) td:first-child { background: transparent; }
+.table-scroll.fit .stat-table .rownum { white-space: nowrap; text-align: right; color: var(--muted); width: 1%; }
 .stat-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .stat-table th, .stat-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .stat-table th:first-child, .stat-table td:first-child { text-align: left; }

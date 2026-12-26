@@ -593,7 +593,36 @@
   const complete = (rec) => sessions().every((s) => [rec.visits, rec.joined, rec.ended].every((o) => typeof o[s.id] === "number"));
   const coreZero = (rec) => ![rec.visits, rec.joined, rec.ended].some((o) => Object.values(o).some((v) => v > 0));
 
-  /* 补存访问人数：从最近的一天往前，只读还没存好（或没存全）的日子 */
+  const filledRec = (rec) => ["visits", "joined", "ended", "events", "srcDay", "blocked"].reduce((a, f) => a + Object.values(rec[f] || {}).filter((v) => typeof v === "number").length, 0)
+    + (typeof rec.storedAll === "number" ? 1 : 0) + (typeof rec.pageOpens === "number" ? 1 : 0);
+  /* 云端的记录要不要替换本机的：定型的优先；一样定型（或一样没定型）时，只有项数更多才替换 */
+  const betterRec = (rec, old) => !old || (rec.final !== !!old.final ? !!rec.final : filledRec(rec) > filledRec(old));
+  const numMap = (o) => {
+    const out = {};
+    if (o && typeof o === "object") Object.keys(o).slice(0, 12).forEach((k) => { const v = o[k]; if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e9) out[k] = v; });
+    return out;
+  };
+  let cloudOk = false; /* 云端的"访问人数"接口这次用上了没有 */
+  const cloudSet = new Set(); /* 云端已经存好的日子 */
+  /* 云端取回的记录并进本机；返回换了几条 */
+  async function mergeCloud(list) {
+    let n = 0;
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || typeof r.day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(r.day)) continue;
+      const rec = { k: "v:" + r.day, day: r.day, at: Date.now(), visits: numMap(r.visits), joined: numMap(r.joined), ended: numMap(r.ended), events: numMap(r.events), srcDay: numMap(r.srcDay), blocked: numMap(r.blocked),
+        storedAll: typeof r.storedAll === "number" ? r.storedAll : null, pageOpens: typeof r.pageOpens === "number" ? r.pageOpens : null, final: !!r.final, empty: !!r.empty };
+      const old = dailyRecs.get(r.day);
+      if (!betterRec(rec, old)) continue;
+      dailyRecs.set(r.day, rec);
+      await store.put(rec);
+      n += 1;
+    }
+    return n;
+  }
+
+  /* 补存访问人数。先看云端：一次请求就能取回一段日子（换电脑、清了浏览器数据也丢不了）；
+     本机已经存好的日子传上去；还缺的日子让云端自己去读（不占这个网络的次数）；
+     云端这条路走不通（没填口令、连不上、还是旧版）才在本机一项一项读 */
   async function syncDaily() {
     if (dailyBusy) return;
     dailyBusy = true;
@@ -601,41 +630,83 @@
     try {
       const now = new Date();
       const today = dkey(now);
-      const ses = sessions();
-      const n = ses.length;
-      const list = eachDay(FIRST_DAY, addDays(today, -1)).reverse();
-      for (const day of list) {
-        /* 零点半以后这一天才算定型；之前的读数还会变，先不存 */
-        if (dayStart(addDays(day, 1)).getTime() + 30 * 60000 > now.getTime()) continue;
-        const rec = dailyRecs.get(day);
-        if (rec && (rec.final || rec.empty)) continue; /* 存好（或确认过没数据）的日子不再读 */
-        const keys = [
-          ...ses.map((s) => `${day}-${s.id}`),        /* 到访 */
-          ...ses.map((s) => `j-${day}-${s.id}`),      /* 加入播放 */
-          ...ses.map((s) => `e-${day}-${s.id}`),      /* 播完 */
-          ...EVENTS.map(([k]) => `x-${day}-${k}`),
-          ...SOURCES.map(([s]) => `sd-${day}-${s}`),
-          `d-${day}-all`,
-          ...BLOCKED.map(([k]) => `d-${day}-${k}`),
-          `p-${day}`,
-        ];
-        const v = await getAll(keys, true);
-        const part = {
-          visits: byId(v.slice(0, n), ses),
-          joined: byId(v.slice(n, 2 * n), ses),
-          ended: byId(v.slice(2 * n, 3 * n), ses),
-          events: byId(v.slice(3 * n, 3 * n + EVENTS.length), EVENTS),
-          srcDay: byId(v.slice(3 * n + EVENTS.length, 3 * n + EVENTS.length + SOURCES.length), SOURCES),
-          storedAll: v[3 * n + EVENTS.length + SOURCES.length],
-          blocked: byId(v.slice(3 * n + EVENTS.length + SOURCES.length + 1, 3 * n + EVENTS.length + SOURCES.length + 1 + BLOCKED.length), BLOCKED),
-          pageOpens: v[keys.length - 1],
-        };
-        part.complete = complete(part);
-        part.empty = part.complete && coreZero(part);
-        part.final = part.complete;
-        const rec2 = await putDaily(day, part);
-        if (!rec || JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
-        await sleep(60);
+      const yesterday = addDays(today, -1);
+      /* 零点半以后"昨天"才算定型；之前的读数还会变，先不存 */
+      if (yesterday < FIRST_DAY || dayStart(today).getTime() + 30 * 60000 > now.getTime()) { lastSync = Date.now(); return; }
+      const settled = (day) => { const r = dailyRecs.get(day); return !!(r && (r.final || r.empty)); };
+      cloudOk = false;
+      let useLocal = true; /* 剩下的日子要不要在本机直接读 */
+      if (apiOk && apiKey) {
+        const r = await api("/visits?from=" + FIRST_DAY + "&to=" + yesterday);
+        if (r.ok && r.j && Array.isArray(r.j.days)) {
+          cloudOk = true;
+          cloudSet.clear();
+          r.j.days.forEach((x) => { if (x && (x.final || x.empty)) cloudSet.add(x.day); });
+          if (await mergeCloud(r.j.days)) changed = true;
+          /* 本机已经存好、云端还没有（或没存全）的日子：传上去 */
+          const up = [];
+          for (const [day, rec] of dailyRecs) {
+            if (day < FIRST_DAY || day > yesterday || (!rec.final && !rec.empty)) continue;
+            const c = r.j.days.find((x) => x && x.day === day);
+            if (c && (c.final || c.empty)) continue;
+            up.push({ day, visits: rec.visits, joined: rec.joined, ended: rec.ended, events: rec.events, srcDay: rec.srcDay, blocked: rec.blocked,
+              storedAll: rec.storedAll, pageOpens: rec.pageOpens, final: !!rec.final, empty: !!rec.empty });
+          }
+          for (let i = 0; i < up.length && cloudOk; i += 60) {
+            const s = await apiPost("/visits/save", { days: up.slice(i, i + 60) });
+            if (s.ok) (s.j.saved || []).forEach((d) => cloudSet.add(d));
+            else cloudOk = false;
+          }
+          if (cloudOk) {
+            useLocal = false;
+            let missing = eachDay(FIRST_DAY, yesterday).filter((day) => !settled(day));
+            /* 让云端自己去读：一次读两天（计数服务限次），读完把记录一并带回 */
+            for (let i = 0; i < 8 && missing.length; i += 1) {
+              const s = await api("/visits/sync?days=2&ses=" + encodeURIComponent(sessions().map((s2) => s2.id).join(",")));
+              if (!s.ok || s.status === 401 || (s.j && s.j.ok === false)) { useLocal = true; break; }
+              (s.j.days || []).forEach((x) => { if (x && (x.final || x.empty)) cloudSet.add(x.day); });
+              if (await mergeCloud(s.j.days)) changed = true;
+              const left = missing.filter((day) => !settled(day));
+              if (left.length >= missing.length) break; /* 没有进展：别在这儿干等，下一轮再看 */
+              missing = left;
+            }
+          }
+        }
+      }
+      if (useLocal) {
+        const ses = sessions();
+        const n = ses.length;
+        for (const day of eachDay(FIRST_DAY, yesterday).reverse()) {
+          if (settled(day)) continue; /* 存好（或确认过没数据）的日子不再读 */
+          const keys = [
+            ...ses.map((s) => `${day}-${s.id}`),        /* 到访 */
+            ...ses.map((s) => `j-${day}-${s.id}`),      /* 加入播放 */
+            ...ses.map((s) => `e-${day}-${s.id}`),      /* 播完 */
+            ...EVENTS.map(([k]) => `x-${day}-${k}`),
+            ...SOURCES.map(([s]) => `sd-${day}-${s}`),
+            `d-${day}-all`,
+            ...BLOCKED.map(([k]) => `d-${day}-${k}`),
+            `p-${day}`,
+          ];
+          const v = await getAll(keys, true);
+          const part = {
+            visits: byId(v.slice(0, n), ses),
+            joined: byId(v.slice(n, 2 * n), ses),
+            ended: byId(v.slice(2 * n, 3 * n), ses),
+            events: byId(v.slice(3 * n, 3 * n + EVENTS.length), EVENTS),
+            srcDay: byId(v.slice(3 * n + EVENTS.length, 3 * n + EVENTS.length + SOURCES.length), SOURCES),
+            storedAll: v[3 * n + EVENTS.length + SOURCES.length],
+            blocked: byId(v.slice(3 * n + EVENTS.length + SOURCES.length + 1, 3 * n + EVENTS.length + SOURCES.length + 1 + BLOCKED.length), BLOCKED),
+            pageOpens: v[keys.length - 1],
+          };
+          part.complete = complete(part);
+          part.empty = part.complete && coreZero(part);
+          part.final = part.complete;
+          const rec = dailyRecs.get(day);
+          const rec2 = await putDaily(day, part);
+          if (!rec || JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
+          await sleep(60);
+        }
       }
       lastSync = Date.now();
     } finally {
@@ -652,11 +723,17 @@
   let apiKey = "";
   let keyMsg = "";
   try { apiKey = localStorage.getItem(KEY_STORE) || ""; } catch (e) { /* 忽略 */ }
+  const readJson = async (r) => { let j = null; try { j = await r.json(); } catch (e) { /* 回的不是数据 */ } return { status: r.status, ok: !!(j && j.ok), j }; };
+  /* 带口令读一个接口；连不上时回 ok: false，不抛错 */
   async function api(path) {
-    const r = await fetch(API + path + (path.indexOf("?") >= 0 ? "&" : "?") + "k=" + encodeURIComponent(apiKey), { cache: "no-store" });
-    let j = null;
-    try { j = await r.json(); } catch (e) { /* 回的不是数据 */ }
-    return { status: r.status, ok: !!(j && j.ok), j };
+    try { return await readJson(await fetch(API + path + (path.indexOf("?") >= 0 ? "&" : "?") + "k=" + encodeURIComponent(apiKey), { cache: "no-store" })); } catch (e) { return { status: 0, ok: false, j: null }; }
+  }
+  /* 带口令上传（内容当纯文本发，浏览器不会先发"预检"请求） */
+  async function apiPost(path, obj) {
+    try {
+      return await readJson(await fetch(API + path + (path.indexOf("?") >= 0 ? "&" : "?") + "k=" + encodeURIComponent(apiKey),
+        { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(obj) }));
+    } catch (e) { return { status: 0, ok: false, j: null }; }
   }
   /* 把终端明细按天拉下来存进数据库：过去的日子存过就不再拉，今天的一天更新一次 */
   async function syncDevices() {
@@ -699,7 +776,7 @@
     const vDays = Array.from(dailyRecs.values()).filter((r) => !r.empty).map((r) => r.day).sort();
     const dDays = Array.from(devRecs.keys()).sort();
     const busy = dailyBusy || devBusy;
-    box.appendChild(el("span", `已保存：访问人数 ${vDays.length} 天${vDays.length ? "（" + vDays[0] + " 起）" : ""} · 终端明细 ${dDays.length} 天${dDays.length ? "（" + dDays[0] + " 起）" : ""} · 上次补存 ${lastSync ? new Date(lastSync).toTimeString().slice(0, 5) : "—"}`));
+    box.appendChild(el("span", `已保存：访问人数 ${vDays.length} 天${vDays.length ? "（" + vDays[0] + " 起" + (cloudOk && cloudSet.size ? "，云端 " + cloudSet.size + " 天" : "") + "）" : ""} · 终端明细 ${dDays.length} 天${dDays.length ? "（" + dDays[0] + " 起）" : ""} · 上次补存 ${lastSync ? new Date(lastSync).toTimeString().slice(0, 5) : "—"}`));
     const btn = el("button", busy ? "正在补存…" : "补存缺少的日子", "btn btn-mini");
     btn.disabled = busy;
     btn.addEventListener("click", () => { syncDaily(); syncDevices(); });
@@ -788,7 +865,8 @@
     runQuery();
   }
   /* 可排序的列表：cols = [{ t: 表头, raw: r => 排序用的值, cell: r => 显示的文字 }] */
-  function sortList(parent, cols, rows, sort, onSort) {
+  /* 画出列表并处理点表头排序。numbered = 最前面加一列"序号"（按当前排法的行号，只用于看，不进导出的表格） */
+  function sortList(parent, cols, rows, sort, onSort, numbered) {
     const { key, dir } = sort;
     const col = cols[key];
     const empty = (v) => v == null || v === "" || (typeof v === "number" && Number.isNaN(v));
@@ -799,19 +877,22 @@
       if (empty(b)) return -1;
       return (a > b ? 1 : a < b ? -1 : 0) * dir;
     }) : rows;
-    const wrap = el("div", null, "table-scroll");
+    /* fit = 整张表都露出来：宽度不够时文字折行，不留左右滚动的条 */
+    const wrap = el("div", null, "table-scroll fit");
     const tb = el("table", null, "stat-table");
     const thead = el("thead"), tr = el("tr");
+    if (numbered) tr.appendChild(el("th", "序号", "num rownum"));
     cols.forEach((c, i) => {
-      const th = el("th", c.t, (i ? "num " : "") + "sortable" + (i === key ? (dir > 0 ? " sorted-asc" : " sorted-desc") : ""));
+      const th = el("th", c.t, (i ? "num " : "") + "sortable" + (c.nw ? " nw" : "") + (i === key ? (dir > 0 ? " sorted-asc" : " sorted-desc") : ""));
       th.addEventListener("click", () => onSort({ key: i, dir: i === key ? -dir : (textCol(c) ? 1 : -1) }));
       tr.appendChild(th);
     });
     thead.appendChild(tr);
     const tbody = el("tbody");
-    data.slice(0, MAX_LIST).forEach((r) => {
+    data.slice(0, MAX_LIST).forEach((r, n) => {
       const tdr = el("tr");
-      cols.forEach((c, i) => { const td = el("td", null, i ? "num" : ""); td.textContent = c.cell(r); tdr.appendChild(td); });
+      if (numbered) tdr.appendChild(el("td", String(n + 1), "num rownum"));
+      cols.forEach((c, i) => { const td = el("td", null, (i ? "num" : "") + (c.nw ? " nw" : "")); td.textContent = c.view ? c.view(r) : c.cell(r); tdr.appendChild(td); });
       tbody.appendChild(tdr);
     });
     tb.append(thead, tbody);
@@ -866,28 +947,32 @@
   const WHY = Object.fromEntries ? Object.fromEntries(BLOCKED) : BLOCKED.reduce((o, [k, v]) => { o[k] = v; return o; }, {});
   const devType = (r) => r.t + (r.o || r.b ? "（" + [r.o, r.b].filter(Boolean).join(" · ") + "）" : "");
   const devRegion = (r) => ([r.p, r.ci].filter(Boolean).join(" ") || "未知") + (r.i ? " " + r.i : "");
+  /* 列表里显示用的短地名：去掉"省""市"这些后缀（导出的表格里还是全称） */
+  const shortPlace = (s) => String(s || "").replace(/(壮族|回族|维吾尔)?自治区$/, "").replace(/^([\u4e00-\u9fa5]{2})[\u4e00-\u9fa5]族自治州$/, "$1").replace(/[省市]$/, "");
+  const devRegionShort = (r) => ([shortPlace(r.p), shortPlace(r.ci)].filter(Boolean).join(" ") || "未知") + (r.i ? " " + r.i : "");
   const preText = (r) => r.pre === "done" ? "已完成" : r.pre === "part" ? "未完成 " + r.preN + "/" + r.preT : r.pre === "blocked" ? "受阻（" + (WHY[r.why] || r.why || "?") + "）" : r.pre === "off" ? "未开启" : r.v ? "不可用" : "旧版页面";
   const preGroup = (r) => (r.pre === "done" || r.pre === "part" || r.pre === "blocked" || r.pre === "off" ? r.pre : "other");
   const ffVal = (r) => (r.ff !== "" && r.ff != null && Number(r.ff) > 0 ? Number(r.ff) : null);
-  /* 终端明细列表的列：原来那 17 列（去掉只在单天内才有意义的"序号"），前面多一列日期 */
+  /* 终端明细列表的列：原来那 17 列（去掉只在单天内才有意义的"序号"），前面多一列日期。
+     nw = 这一列不折行（日期、时间、数字）；没标的列宽度不够时可以折成两行 */
   const devCols = (now) => [
-    { t: "日期", raw: (r) => r.day, cell: (r) => r.day },
+    { t: "日期", raw: (r) => r.day, cell: (r) => r.day, nw: true },
     { t: "终端类型", raw: devType, cell: devType },
-    { t: "地区", raw: devRegion, cell: devRegion },
-    { t: "登入时间", raw: (r) => r.first, cell: (r) => hms(r.first) },
-    { t: "登出时间", raw: (r) => (now - r.last <= 150 ? Infinity : r.last), cell: (r) => (now - r.last <= 150 ? "在线中" : hms(r.last)) },
+    { t: "地区", raw: devRegion, cell: devRegion, view: devRegionShort },
+    { t: "登入时间", raw: (r) => r.first, cell: (r) => hms(r.first), nw: true },
+    { t: "登出时间", raw: (r) => (now - r.last <= 150 ? Infinity : r.last), cell: (r) => (now - r.last <= 150 ? "在线中" : hms(r.last)), nw: true },
     { t: "预存", raw: (r) => preText(r), cell: preText },
-    { t: "观看时长", raw: (r) => Number(r.play) || 0, cell: (r) => dur(r.play) },
-    { t: "速度", raw: (r) => Number(r.spd) || 0, cell: (r) => (Number(r.spd) > 0 ? r.spd + " KB/秒" : "—") },
+    { t: "观看时长", raw: (r) => Number(r.play) || 0, cell: (r) => dur(r.play), nw: true },
+    { t: "速度", raw: (r) => Number(r.spd) || 0, cell: (r) => (Number(r.spd) > 0 ? r.spd + " KB/秒" : "—"), nw: true },
     { t: "播放源", raw: (r) => ((r.pl === "1" || ffVal(r) != null) && SRC[r.src] ? SRC[r.src] : ""), cell: (r) => ((r.pl === "1" || ffVal(r) != null) ? (SRC[r.src] || "—") : "—") + (r.pl === "1" ? " · 正在播放" : "") },
     { t: "场次", raw: (r) => r.ses || "", cell: (r) => (r.ses ? sesName(r.ses) : "—") },
     { t: "首帧用时", raw: ffVal, cell: (r) => (ffVal(r) != null ? (ffVal(r) / 1000).toFixed(1) + " 秒" + (r.ffs ? (r.ffs === "local" ? "（本机副本）" : "（走网络）") : "") : "—") },
     { t: "卡顿 / 重连", raw: (r) => (Number(r.waits) || 0) + (Number(r.reloads) || 0), cell: (r) => r.waits + " 次 / " + r.reloads + " 次" + (r.stalls ? "（卡住 " + r.stalls + "）" : "") },
     { t: "网络", raw: (r) => r.n || "", cell: (r) => r.n || "—" },
-    { t: "屏幕", raw: (r) => r.s || "", cell: (r) => r.s || "—" },
-    { t: "打开", raw: (r) => Number(r.opens) || 0, cell: (r) => r.opens + " 次" },
-    { t: "版本", raw: (r) => r.v || "", cell: (r) => r.v || "旧版" },
-    { t: "加桌面", raw: (r) => (r.st === "1" ? 1 : 0), cell: (r) => (r.st === "1" ? "是" : "否") },
+    { t: "屏幕", raw: (r) => r.s || "", cell: (r) => r.s || "—", nw: true },
+    { t: "打开", raw: (r) => Number(r.opens) || 0, cell: (r) => r.opens + " 次", nw: true },
+    { t: "版本", raw: (r) => r.v || "", cell: (r) => r.v || "旧版", nw: true },
+    { t: "加桌面", raw: (r) => (r.st === "1" ? 1 : 0), cell: (r) => (r.st === "1" ? "是" : "否"), nw: true },
   ];
 
   function runQuery() {
@@ -1008,7 +1093,7 @@
     const cols = devCols(now);
     qCols = cols;
     $("q-count").textContent = `共 ${fmtInt(rows.length)} 条 · ${fmtInt(nDev)} 台`;
-    qSorted = sortList(list, cols, rows, q.sort, (s) => { q.sort = s; runQuery(); });
+    qSorted = sortList(list, cols, rows, q.sort, (s) => { q.sort = s; runQuery(); }, true);
     window.__jq.last.rows = qSorted;
     if (!rows.length) note(list, "这个时间段里没有符合条件的终端明细" + (apiKey ? "" : "（先在下面填管理口令）") + "。");
   }

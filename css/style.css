@@ -158,22 +158,22 @@ a:hover { text-decoration: underline; }
 }
 #sb-countdown { font-size: 14px; opacity: 0.8; font-variant-numeric: tabular-nums; }
 #sb-text { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-/* 窄屏（手机）：播放器只有 200 像素左右高，竖排会把图标顶出上沿、把最后一行倒计时切掉。
-   改成"图标在左、文字在右"，几行内容全部放得下（电脑上还是上面的竖排） */
+/* 窄屏（手机）：播放器只有 150 ~ 270 像素高。排法和电脑上一样（图标在上、文字在下面、居中），
+   只是把图标和字按屏幕宽度按比例缩小，几行内容才放得下、不会切掉最后一行 */
 @media (max-width: 520px) {
-  #player-standby { flex-direction: row; justify-content: center; gap: 16px; padding: 8px 12px; }
+  #player-standby { gap: 4px; padding: 6px; }
   #player-standby img {
-    width: clamp(64px, 24vw, 104px);
-    height: clamp(64px, 24vw, 104px);
+    width: clamp(44px, 16vw, 88px);
+    height: clamp(44px, 16vw, 88px);
     flex: none;
-    border-radius: 22%;
     margin-bottom: 0;
   }
-  #sb-text { align-items: flex-start; gap: 2px; text-align: left; }
-  #sb-label { font-size: 13px; }
-  #sb-name { font-size: clamp(16px, 4.2vw, 18px); }
-  #sb-time { font-size: clamp(34px, 10vw, 46px); }
-  #sb-countdown { font-size: clamp(13px, 3.4vw, 14px); }
+  #sb-text { gap: 2px; }
+  #sb-label, #sb-name, #sb-countdown { line-height: 1.2; }
+  #sb-label { font-size: clamp(11px, 3.4vw, 14px); }
+  #sb-name { font-size: clamp(12px, 4.2vw, 17px); }
+  #sb-time { font-size: clamp(28px, 9.6vw, 40px); }
+  #sb-countdown { font-size: clamp(11px, 3.4vw, 14px); }
 }
 
 /* ---------- 播放器外观栏（纯展示） ---------- */

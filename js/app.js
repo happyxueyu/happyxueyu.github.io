@@ -1328,16 +1328,18 @@ function updateUI() {
   }
 }
 
-/* 倒计时的说法（待机屏用）："12 小时 19 分 30 秒"；不满一小时只说"分 秒"；不满一分只说秒 */
+/* 倒计时的说法（待机屏用）："12 小时 05 分 09 秒"；不满一小时只说"分 秒"；不满一分只说秒。
+   分和秒都写成两位数：数字变化时文字的宽度不变，位置就不会左右跳（9 秒 → 10 秒） */
 function formatSpan(ms) {
   if (ms < 0) ms = 0;
   const s = Math.max(1, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (h) return `${h} 小时 ${m} 分 ${sec} 秒`;
-  if (m) return `${m} 分 ${sec} 秒`;
-  return `${sec} 秒`;
+  const p2 = (n) => (n < 10 ? "0" : "") + n;
+  if (h) return `${h} 小时 ${p2(m)} 分 ${p2(sec)} 秒`;
+  if (m) return `${p2(m)} 分 ${p2(sec)} 秒`;
+  return `${p2(sec)} 秒`;
 }
 
 /* ---------- 主循环 ---------- */
