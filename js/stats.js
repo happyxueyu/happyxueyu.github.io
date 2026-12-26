@@ -251,18 +251,18 @@
       parent.appendChild(c);
     });
   }
-  /* 表格：第一列左对齐，其余右对齐；单元格里可以放节点（比如横条） */
-  function table(parent, head, rows) {
+  /* 表格：第一列左对齐，其余右对齐（left = 这几列也是文字，要左对齐）；单元格里可以放节点（比如横条） */
+  function table(parent, head, rows, left) {
     const wrap = el("div", null, "table-wrap");
     const tb = el("table", null, "stat-table");
     const thead = el("thead"), tr = el("tr");
-    head.forEach((h, i) => tr.appendChild(el("th", h, i ? "num" : "")));
+    head.forEach((h, i) => tr.appendChild(el("th", h, i && !(left && left.includes(i)) ? "num" : "")));
     thead.appendChild(tr);
     const tbody = el("tbody");
     rows.forEach((r) => {
       const tdr = el("tr");
       r.forEach((c, i) => {
-        const td = el("td", null, i ? "num" : "");
+        const td = el("td", null, i && !(left && left.includes(i)) ? "num" : "");
         if (c != null && typeof c === "object" && c.tagName) td.appendChild(c); else td.textContent = c == null ? "" : String(c);
         tdr.appendChild(td);
       });
@@ -578,6 +578,8 @@
   let lastSync = 0;
   let dailyBusy = false;
   let devBusy = false;
+  let loadedResolve = null;
+  const loaded = new Promise((r) => { loadedResolve = r; }); /* 本机数据库里存过的记录都读进来了（补存要等这一步，不然不知道哪些日子已经存过） */
 
   /* 存（或更新）某一天的访问人数；这次没读到的项保留上次的 */
   async function putDaily(day, part) {
@@ -630,6 +632,7 @@
     dailyBusy = true;
     let changed = false;
     try {
+      await loaded;
       const now = new Date();
       const today = dkey(now);
       const yesterday = addDays(today, -1);
@@ -743,6 +746,7 @@
     devBusy = true;
     let changed = false;
     try {
+      await loaded;
       const days = await api("/days");
       if (days.status === 401) {
         apiKey = "";
@@ -755,7 +759,8 @@
       const today = dkey(new Date());
       for (const day of days.j.days.slice().reverse()) { /* 从最近的一天往前 */
         const rec = devRecs.get(day);
-        if (day !== today && rec) continue;
+        /* 过去的日子：存过一次就不再拉。只有"当天还没过完时存下的"要再拉一次，不然晚上那几场会缺 */
+        if (day !== today && rec && rec.at >= dayStart(addDays(day, 1)).getTime()) continue;
         const res = await api("/list?day=" + encodeURIComponent(day));
         if (!res.ok) continue;
         const rows = Array.isArray(res.j.rows) ? res.j.rows : [];
@@ -814,6 +819,7 @@
     f: { t: "", o: "", b: "", n: "", pre: "", v: "", kw: "" },
     sort: { key: 0, dir: -1 }, /* 默认按日期从新到旧 */
   };
+  const KIND_NAME = { daily: "访问人数", devices: "终端明细", sessions: "每场终端明细" }; /* 三种查看方式的名字（标题、导出的文件名都用它） */
   let qTimer = 0;
   window.__jq = { last: null, csv: "" }; /* 诊断 / 测试用 */
   const queueQuery = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { if (!$("tab-query").hidden) runQuery(); }, 800); };
@@ -981,7 +987,7 @@
     const today = dkey(new Date());
     const from = q.from || addDays(today, -6), to = q.to || today;
     const days = eachDay(from, to);
-    $("q-scope").textContent = `${from} 至 ${to}（共 ${days.length} 天）· ${q.kind === "daily" ? "访问人数" : "终端明细"}`;
+    $("q-scope").textContent = `${from} 至 ${to}（共 ${days.length} 天）· ${KIND_NAME[q.kind] || "终端明细"}`;
     const stats = $("q-stats"), list = $("q-list");
     stats.textContent = "";
     list.textContent = "";
@@ -989,6 +995,7 @@
     qSorted = [];
     window.__jq.last = { kind: q.kind, from, to };
     if (q.kind === "daily") queryDaily(days, stats, list);
+    else if (q.kind === "sessions") querySessions(days, stats, list);
     else queryDevices(days, stats, list);
   }
   let qCols = [];   /* 当前列表的列（导出用） */
@@ -1037,8 +1044,9 @@
     if (!rows.length) note(list, "这个时间段里还没有保存下来的访问人数" + (dailyBusy ? "（正在读取，稍等一会儿）" : "（可以点下面的“补存缺少的日子”）") + "。");
   }
 
-  function matchDev(r) {
-    if (q.ses && r.ses !== q.ses) return false;
+  /* 终端明细的筛选条件。skipSes = 不看"场次"那一条（每场终端明细是按记录里的场次分行的，不走这里） */
+  function matchDev(r, skipSes) {
+    if (!skipSes && q.ses && r.ses !== q.ses) return false;
     const f = q.f;
     if ((f.t && r.t !== f.t) || (f.o && r.o !== f.o) || (f.b && r.b !== f.b) || (f.n && r.n !== f.n) || (f.v && r.v !== f.v)) return false;
     if (f.pre && preGroup(r) !== f.pre) return false;
@@ -1100,13 +1108,142 @@
     if (!rows.length) note(list, "这个时间段里没有符合条件的终端明细" + (apiKey ? "" : "（先在下面填管理口令）") + "。");
   }
 
+  /* ---------- 每场的终端明细：一台设备在一场里一行 ---------- */
+  /* 这一场这一天几点放完：按播放计划算（开始时刻 + 时长）。计划里算不出来的场次，按这一天里最后一次"正在播放"的时刻算 */
+  function sessionEnds(day, rec) {
+    const out = {};
+    const base = dayStart(day).getTime() / 1000;
+    allSessions().forEach((s) => {
+      const m = /^\s*(\d{1,2}):(\d{2})/.exec(String((s && s.time) || ""));
+      const len = Number(s && s.durationSec);
+      if (!s || !s.id || !m || !(len > 0)) return;
+      out[s.id] = base + (+m[1]) * 3600 + (+m[2]) * 60 + len;
+    });
+    const last = {};
+    (rec.rows || []).forEach((r) => { Object.entries(ssOf(r)).forEach(([sid, o]) => { if (!out[sid] && Number(o.lp) > (last[sid] || 0)) last[sid] = Number(o.lp); }); });
+    Object.entries(last).forEach(([sid, t]) => { if (t) out[sid] = t + 95; });
+    return out;
+  }
+  const ssOf = (r) => (r && r.ss && typeof r.ss === "object" ? r.ss : {});
+  /* 场次的名字：播放计划里有的用名字；计划里已经没有的（比如以前放过的场次）就直接写编号 */
+  const sesLabel = (sid) => (sessions().some((s) => s.id === sid) ? sesName(sid) : sid);
+  const DEV_KEYS = ["id", "first", "last", "t", "o", "b", "p", "ci", "i", "n", "s", "v", "st", "pre", "preN", "preT", "why", "spd"];
+  /* 一场里的一行 = 哪一天、哪一场、这场里的情况（几点进来、看了多久……），再加上这台设备的属性（类型、地区、预存……） */
+  function sessionRows(days, now) {
+    const out = [];
+    days.forEach((day) => {
+      const rec = devRecs.get(day);
+      if (!rec || !rec.rows) return;
+      const ends = sessionEnds(day, rec);
+      rec.rows.forEach((r) => {
+        if (!matchDev(r, true)) return;
+        const dev = {};
+        DEV_KEYS.forEach((k) => { if (r[k] != null) dev[k] = r[k]; });
+        const keys = Object.keys(ssOf(r));
+        if (!keys.length) {
+          /* 老存法的记录：一整天合在一起、只记了最后一场。照旧列一行，标明是合并的；没看过也没记场次的就不列了 */
+          if (!r.ses && !(Number(r.play) > 0) && ffVal(r) == null) return;
+          out.push(Object.assign({ day, sid: r.ses || "", legacy: true, f: r.first, l: r.last, play: Number(r.play) || 0,
+            j: Number(r.play) > 0 || ffVal(r) != null ? 1 : 0, lp: 0, waits: r.waits, reloads: r.reloads, stalls: r.stalls,
+            src: r.src || "", ff: r.ff || "", ffs: r.ffs || "", end: ends[r.ses] || 0 }, dev));
+          return;
+        }
+        keys.forEach((sid) => {
+          const o = ssOf(r)[sid] || {};
+          out.push(Object.assign({ day, sid, legacy: false, f: o.f, l: o.l, play: o.play, j: o.j, lp: o.lp, waits: o.waits, reloads: o.reloads, stalls: o.stalls,
+            src: o.src || "", ff: o.ff || "", ffs: o.ffs || "", end: ends[sid] || 0 }, dev));
+        });
+      });
+    });
+    const order = sessions().map((s) => s.id);
+    const rank = (sid) => { const i = order.indexOf(sid); return i < 0 ? 99 : i; };
+    return out.sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0) || rank(x.sid) - rank(y.sid) || (x.f || 0) - (y.f || 0));
+  }
+  /* 这一台在这一场的结果。上报约一分钟一次，所以"还在看"的界线是两三分钟 */
+  function sesResult(x, now) {
+    if (x.legacy) return "—";
+    const end = x.end || 0;
+    const live = !!end && now < end + 100; /* 这一场还没放完（或刚放完一两分钟，最后的上报还在路上） */
+    if (!x.j) return live && now - x.l < 150 ? "在线（没在播）" : "没播起来";
+    if (!end) return "看过";
+    if (x.lp >= end - 95) return "看到最后";
+    if (live && now - x.lp < 150) return "在看";
+    return "中途离开";
+  }
+  const sesCols = (now) => [
+    { t: "日期", raw: (x) => x.day, cell: (x) => x.day, nw: true },
+    { t: "场次", raw: (x) => x.sid, cell: (x) => (x.legacy ? (x.sid ? sesLabel(x.sid) + "（整天合并）" : "（整天合并）") : sesLabel(x.sid)), nw: true },
+    { t: "终端类型", raw: devType, cell: devType },
+    { t: "地区", raw: devRegion, cell: devRegion, view: devRegionShort },
+    { t: "进入时间", raw: (x) => x.f, cell: (x) => hms(x.f), nw: true },
+    { t: "最后在线", raw: (x) => (now - x.l <= 150 ? Infinity : x.l), cell: (x) => (now - x.l <= 150 ? "在线中" : hms(x.l)), nw: true },
+    { t: "观看时长", raw: (x) => Number(x.play) || 0, cell: (x) => dur(x.play), nw: true },
+    { t: "结果", raw: (x) => sesResult(x, now), cell: (x) => sesResult(x, now), nw: true },
+    { t: "首帧用时", raw: ffVal, cell: (x) => (ffVal(x) != null ? (ffVal(x) / 1000).toFixed(1) + " 秒" + (x.ffs ? (x.ffs === "local" ? "（本机副本）" : "（走网络）") : "") : "—"), nw: true },
+    { t: "卡顿 / 重连", raw: (x) => (Number(x.waits) || 0) + (Number(x.reloads) || 0), cell: (x) => (Number(x.waits) || 0) + " 次 / " + (Number(x.reloads) || 0) + " 次" + (x.stalls ? "（卡住 " + x.stalls + "）" : ""), nw: true },
+    { t: "播放源", raw: (x) => (x.j && SRC[x.src] ? SRC[x.src] : ""), cell: (x) => (x.j ? SRC[x.src] || "—" : "—") },
+    { t: "预存", raw: (x) => preText(x), cell: (x) => preText(x) },
+    { t: "网络", raw: (x) => x.n || "", cell: (x) => x.n || "—" },
+    { t: "屏幕", raw: (x) => x.s || "", cell: (x) => x.s || "—", nw: true },
+    { t: "版本", raw: (x) => x.v || "", cell: (x) => x.v || "旧版", nw: true },
+    { t: "加桌面", raw: (x) => (x.st === "1" ? 1 : 0), cell: (x) => (x.st === "1" ? "是" : "否"), nw: true },
+  ];
+  function querySessions(days, stats, list) {
+    const now = Math.floor(Date.now() / 1000);
+    const all = sessionRows(days, now);
+    const results = all.map((x) => sesResult(x, now));
+    /* 每一场的概况（不受"场次"筛选影响）：点一行就只看这一场的名单 */
+    const groups = new Map();
+    all.forEach((x) => { const k = x.day + "|" + x.sid; if (!groups.has(k)) groups.set(k, { day: x.day, sid: x.sid, xs: [] }); groups.get(k).xs.push(x); });
+    const g = Array.from(groups.values());
+    const legacyN = all.filter((x) => x.legacy).length;
+    cards(stats, [
+      ["场次", fmtInt(g.length) + " 场", "这段时间里有记录的"],
+      ["设备（去重）", fmtInt(new Set(all.map((x) => x.id)).size) + " 台", "同一台跨天、跨场只算一台"],
+      ["看到最后", fmtInt(results.filter((r) => r === "看到最后").length) + " 台次", "一场一台算一次"],
+      ["没播起来", fmtInt(results.filter((r) => r === "没播起来").length) + " 台次", "开着页面在场次里，但一直没播"],
+    ]);
+    h3(stats, "每一场的概况" + (legacyN ? "（写“合并”的那几场还是老存法：一整天合在一起、只记了最后一场，那几场的名单看不全。点一行就只看这一场的名单）" : "（点一行就只看这一场的名单）"));
+    const trows = g.map((k) => {
+      const n = k.xs.length, played = k.xs.filter((x) => x.j).length, fin = k.xs.filter((x) => sesResult(x, now) === "看到最后").length;
+      const ffs = k.xs.map(ffVal).filter((v) => v != null);
+      const play = k.xs.reduce((a, x) => a + (Number(x.play) || 0), 0);
+      const probs = k.xs.reduce((a, x) => a + (Number(x.waits) || 0) + (Number(x.reloads) || 0), 0);
+      const lg = k.xs.filter((x) => x.legacy).length;
+      return [k.day + " " + weekday(k.day), (k.sid ? sesLabel(k.sid) : "（没记场次）") + (lg ? "（含合并 " + lg + " 条）" : ""), String(n), String(played), String(fin), String(n - played),
+        played ? dur(play / played) : "—", ffs.length ? (ffs.reduce((a, b) => a + b, 0) / ffs.length / 1000).toFixed(1) + " 秒" : "—", String(probs)];
+    });
+    const tb = table(stats, ["日期", "场次", "设备", "播起来的", "看到最后", "没播起来", "平均观看", "平均首帧", "卡顿 / 重连"], trows, [1]);
+    Array.from(tb.tBodies[0].rows).forEach((tr, i) => {
+      tr.title = "点这一行：只看这一场的名单";
+      tr.style.cursor = "pointer";
+      tr.addEventListener("click", () => {
+        const k = g[i];
+        $("q-from").value = k.day;
+        $("q-from").dispatchEvent(new Event("change"));
+        $("q-to").value = k.day;
+        $("q-to").dispatchEvent(new Event("change"));
+        if (k.sid) { $("q-ses").value = k.sid; q.ses = k.sid; }
+        runQuery();
+        try { $("q-list").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* 忽略 */ }
+      });
+    });
+    const rows = all.filter((x) => !q.ses || x.sid === q.ses);
+    const cols = sesCols(now);
+    qCols = cols;
+    $("q-count").textContent = `共 ${fmtInt(rows.length)} 条 · ${fmtInt(new Set(rows.map((x) => x.id)).size)} 台`;
+    qSorted = sortList(list, cols, rows, q.sort, (s) => { q.sort = s; runQuery(); }, true);
+    window.__jq.last.rows = qSorted;
+    if (!rows.length) note(list, "这个时间段、这个场次里没有符合条件的记录" + (apiKey ? "" : "（终端明细要先在下面填管理口令）") + "。分场次的记录是从接收程序升级那天才开始有的，之前的日子还是整天的合并记录。");
+  }
+
   /* ---------- 查询统计的事件 ---------- */
   $("q-kind").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b || b.dataset.v === q.kind) return;
     q.kind = b.dataset.v;
     document.querySelectorAll("#q-kind button").forEach((x) => x.classList.toggle("is-on", x.dataset.v === q.kind));
-    $("q-dev-filters").hidden = q.kind !== "devices";
+    $("q-dev-filters").hidden = q.kind === "daily"; /* 终端明细和每场终端明细都有这一排筛选 */
     q.sort = { key: 0, dir: -1 };
     runQuery();
   });
@@ -1124,7 +1261,7 @@
   $("q-run").addEventListener("click", runQuery);
   $("q-export").addEventListener("click", () => {
     if (!qCols.length || !qSorted.length) { showToastSafe("先选好条件，有了结果再导出"); return; }
-    const name = `jjq-${q.kind === "daily" ? "访问人数" : "终端明细"}_${q.from}_至_${q.to}.csv`;
+    const name = `jjq-${KIND_NAME[q.kind] || "终端明细"}_${q.from}_至_${q.to}.csv`;
     const text = toCsv(qCols, qSorted);
     window.__jq.csv = text;
     download(name, text);
@@ -1135,12 +1272,14 @@
   /* ---------- 启动 ---------- */
   (async () => {
     preset("7"); /* 默认看最近 7 天 */
-    const all = await store.all();
+    let all = [];
+    try { all = await store.all(); } catch (e) { /* 本机数据库读不出来：当作没存过，下面的补存会重新拉 */ }
     all.forEach((rec) => {
       if (!rec || !rec.day) return;
       if (String(rec.k).slice(0, 2) === "v:") dailyRecs.set(rec.day, rec);
       else devRecs.set(rec.day, rec);
     });
+    loadedResolve();
     renderSavedLine();
     fillFilters();
     runQuery();
