@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="locked">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,8 +8,41 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/admin.css">
+  <style>
+    /* ---------- 登录锁：<html> 一开始带着 locked（页面内容全部藏着），js/admin-lock.js 认出有效的登录状态才摘掉它 ---------- */
+    html.locked, html.locked body { min-height: 100%; background: #0b0e1a; }
+    html.locked body > :not(#lock):not(script) { display: none !important; }
+    #lock {
+      position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; padding: 20px;
+      background: radial-gradient(1100px 560px at 50% -10%, #1c2242 0%, #0b0e1a 62%);
+      color: #e8eaf2; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+    html.locked #lock { display: flex; }
+    .lock-card { width: min(370px, 100%); box-sizing: border-box; margin: 0; padding: 26px 24px 18px; background: #141a2e; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+    .lock-card h2 { margin: 0 0 6px; font-size: 18px; color: #fff; }
+    .lock-card p { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: #9aa3b8; }
+    .lock-card input[type=password] { width: 100%; box-sizing: border-box; margin: 0; padding: 10px 12px; font-size: 18px; letter-spacing: 2px; color: #fff; background: #0e1324; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; outline: none; }
+    .lock-card input[type=password]:focus { border-color: #7c6cff; box-shadow: 0 0 0 3px rgba(124, 108, 255, 0.25); }
+    .lock-row { display: flex; align-items: center; gap: 8px; margin: 14px 0 16px; font-size: 13px; color: #9aa3b8; }
+    .lock-row input { margin: 0; }
+    .lock-card button { display: block; width: 100%; margin: 0; padding: 11px 12px; font-size: 15px; font-weight: 600; color: #fff; background: #7c6cff; border: 0; border-radius: 10px; cursor: pointer; }
+    .lock-card button:disabled { opacity: 0.6; cursor: default; }
+    .lock-msg { min-height: 20px; margin-top: 12px; font-size: 13px; line-height: 1.5; text-align: center; color: #ff8a80; }
+  </style>
+  <script src="js/admin-lock.js"></script>
 </head>
 <body class="admin-body">
+  <div id="lock" role="dialog" aria-label="后台登录">
+    <form class="lock-card" id="lock-form" autocomplete="off">
+      <h2>后台登录</h2>
+      <p>这是站长专用的页面。请输入密码。</p>
+      <input id="lock-pass" type="password" placeholder="密码" autocomplete="current-password" aria-label="密码">
+      <label class="lock-row"><input id="lock-stay" type="checkbox" checked>在这台设备上保持登录 30 天</label>
+      <button id="lock-go" type="submit">进入</button>
+      <div class="lock-msg" id="lock-msg"></div>
+    </form>
+  </div>
+
   <header class="topbar">
     <div class="topbar-inner">
       <h1>工具箱 · 后台</h1>
@@ -21,6 +54,7 @@
         <button class="tab is-on" data-tab="live">实时情况</button>
         <button class="tab" data-tab="query">查询统计</button>
       </nav>
+      <button id="btn-logout" class="btn btn-mini" type="button" hidden title="退出后，下次打开要重新输入密码">退出登录</button>
     </div>
   </header>
 
@@ -165,7 +199,12 @@
   </main>
 
   <div id="toast-container"></div>
-  <script src="js/stats.js"></script>
-  <script src="js/admin.js"></script>
+  <script>
+    /* 锁着的时候（admin-lock.js 把 JJQ_LOCKED 设成 true）不加载后面的程序：锁着就不去读任何数据。
+       输对密码后页面会重新加载一次，那时才开始加载 */
+    if (window.JJQ_LOCKED !== true) {
+      document.write('<script src="js/stats.js"><\/script><script src="js/admin.js"><\/script>');
+    }
+  </script>
 </body>
 </html>
