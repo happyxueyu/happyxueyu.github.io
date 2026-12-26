@@ -46,7 +46,6 @@ const stripB = document.getElementById("strip-b");
 const glowEl = document.getElementById("glow");
 const clockEl = document.getElementById("clock");
 const dateEl = document.getElementById("date-line");
-const countdownEl = document.getElementById("countdown");
 const playerState = document.getElementById("player-state");
 const sbLabel = document.getElementById("sb-label");
 const sbName = document.getElementById("sb-name");
@@ -1272,29 +1271,33 @@ function updateUI() {
   dateEl.textContent = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][now.getDay()]
     + ` · ${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`;
 
-  /* 场次列表只留一行：下一场即将播放的那一场（正在播的时候，就是排在后面的那一场） */
+  /* 场次列表：三场都显示，每行标出状态；下一场那行高亮（正在播的时候，下一场就是排在后面的那一场） */
   const upcoming = nextSlotInfo().slot;
   for (const slot of SCHEDULE) {
     const row = slotsEl.querySelector(`.slot[data-id="${slot.id}"]`);
     if (!row) continue;
-    row.hidden = slot !== upcoming;
-    if (slot === upcoming) row.querySelector(".slot-state").textContent = "待播放";
+    const start = slotDate(slot).getTime();
+    const inWindow = now.getTime() >= start && now.getTime() <= start + (slot.durationSec || Infinity) * 1000;
+    let state = "已播完";
+    if (slot === upcoming) state = "下一场";
+    else if (now.getTime() < start) state = "待播放";
+    else if (inWindow || (playing && currentSlot === slot)) state = "播放中";
+    if (row.dataset.state === state) continue; /* 状态没变就不动页面 */
+    row.dataset.state = state;
+    row.querySelector(".slot-state").textContent = state;
+    row.classList.toggle("slot-next", state === "下一场");
+    row.classList.toggle("slot-live", state === "播放中");
+    row.classList.toggle("slot-done", state === "已播完");
   }
-  const live = liveSession();
 
-  /* 到了播放时间（本场时间内）就不显示倒计时；本场放完、回到待机后重新显示离下一场还有多久 */
-  const inSession = playing || !!(live && live.elapsed < (live.slot.durationSec || Infinity));
+  /* 待机屏的倒计时：离下一场还有多久（出画面后待机屏隐藏；本场播完回到待机，重新显示下一场） */
   let next = null;
   let isTomorrow = false;
   let ms = 0;
-  if (!inSession || !playing) {
+  if (!playing) {
     next = nextSlotInfo();
     isTomorrow = next.date.toDateString() !== now.toDateString();
     ms = slotDate(next.slot, next.date).getTime() - now.getTime();
-  }
-  countdownEl.hidden = inSession;
-  if (!inSession) {
-    countdownEl.textContent = `下场播放还有 ${formatShortSpan(ms)}`;
   }
 
   /* 待机层与预载 */
@@ -1302,7 +1305,7 @@ function updateUI() {
     sbLabel.textContent = isTomorrow ? "明天将播放" : "下一场将播放";
     sbName.textContent = next.slot.name;
     sbTime.textContent = next.slot.time;
-    sbCountdown.textContent = `还有 ${formatShortSpan(ms)}`;
+    sbCountdown.textContent = `还有 ${formatSpan(ms)}`;
     if (next.slot.audio) {
       const url = new URL(next.slot.audio, location.href).href;
       if (video.src !== url) video.src = next.slot.audio; /* 预载下一场音频（经视频元素） */
@@ -1324,14 +1327,16 @@ function updateUI() {
   }
 }
 
-/* 倒计时的简短说法：只到分（"12 小时 19 分"）；不到一小时只说分；不到一分才说秒 */
-function formatShortSpan(ms) {
+/* 倒计时的说法（待机屏用）："12 小时 19 分 30 秒"；不满一小时只说"分 秒"；不满一分只说秒 */
+function formatSpan(ms) {
   if (ms < 0) ms = 0;
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${Math.max(1, s)} 秒`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} 分`;
-  return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+  const s = Math.max(1, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h) return `${h} 小时 ${m} 分 ${sec} 秒`;
+  if (m) return `${m} 分 ${sec} 秒`;
+  return `${sec} 秒`;
 }
 
 /* ---------- 主循环 ---------- */

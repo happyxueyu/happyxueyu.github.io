@@ -62,18 +62,18 @@
 
       <div id="player-standby">
         <img src="icons/icon-192.png" alt="" width="88" height="88">
-        <div id="sb-label">下一场将播放</div>
-        <div id="sb-name">—</div>
-        <div id="sb-time">--:--</div>
-        <div id="sb-countdown">—</div>
+        <div id="sb-text">
+          <div id="sb-label">下一场将播放</div>
+          <div id="sb-name">—</div>
+          <div id="sb-time">--:--</div>
+          <div id="sb-countdown">—</div>
+        </div>
       </div>
       <div id="player-state">待机</div>
       <button id="fs-exit" hidden title="退出全屏">✕</button>
     </div>
 
     <div class="slots" id="slots"><!-- 由 js/app.js 按 config.json 动态渲染 --></div>
-
-    <div id="countdown">—</div>
 
     <!-- 一键添加到手机桌面（安卓支持一键；iOS/微信显示操作指引） -->
     <button id="install-btn" hidden>📲 添加至手机桌面</button>

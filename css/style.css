@@ -157,6 +157,24 @@ a:hover { text-decoration: underline; }
   line-height: 1.15;
 }
 #sb-countdown { font-size: 14px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+#sb-text { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+/* 窄屏（手机）：播放器只有 200 像素左右高，竖排会把图标顶出上沿、把最后一行倒计时切掉。
+   改成"图标在左、文字在右"，几行内容全部放得下（电脑上还是上面的竖排） */
+@media (max-width: 520px) {
+  #player-standby { flex-direction: row; justify-content: center; gap: 16px; padding: 8px 12px; }
+  #player-standby img {
+    width: clamp(64px, 24vw, 104px);
+    height: clamp(64px, 24vw, 104px);
+    flex: none;
+    border-radius: 22%;
+    margin-bottom: 0;
+  }
+  #sb-text { align-items: flex-start; gap: 2px; text-align: left; }
+  #sb-label { font-size: 13px; }
+  #sb-name { font-size: clamp(16px, 4.2vw, 18px); }
+  #sb-time { font-size: clamp(34px, 10vw, 46px); }
+  #sb-countdown { font-size: clamp(13px, 3.4vw, 14px); }
+}
 
 /* ---------- 播放器外观栏（纯展示） ---------- */
 #vbar {
@@ -291,41 +309,44 @@ a:hover { text-decoration: underline; }
 }
 @keyframes blink { 50% { opacity: 0.3; } }
 
-/* ---------- 场次列表 ---------- */
-.slots { display: flex; flex-direction: column; gap: 10px; }
+/* ---------- 场次列表：三场都显示，排得紧凑，不占地方 ---------- */
+.slots { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .slot {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 16px;
-  font-size: 15px;
+  border-radius: 8px;
+  padding: 3px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
   text-align: left;
 }
 .slot-time {
   font-weight: 700;
-  font-size: 18px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--accent-2);
-  min-width: 64px;
+  min-width: 44px;
 }
 .slot-name { flex: 1; }
 .slot-state {
-  font-size: 12.5px;
+  font-size: 11px;
+  line-height: 17px;
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 2px 10px;
+  padding: 0 8px;
   white-space: nowrap;
 }
-
-#countdown {
-  margin-top: 16px;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
+/* 下一场：淡蓝底 + 蓝色标签，一眼能找到 */
+.slot-next { background: rgba(34, 211, 238, 0.07); border-color: rgba(34, 211, 238, 0.4); }
+.slot-next .slot-state { color: var(--accent-2); border-color: rgba(34, 211, 238, 0.45); }
+/* 播放中：红底标签（和播放器右上角"播放中"一个颜色） */
+.slot-live .slot-state { color: #fff; background: rgba(255, 77, 109, 0.85); border-color: transparent; }
+/* 已播完：整行淡一点 */
+.slot-done .slot-time, .slot-done .slot-name { opacity: 0.55; }
 
 .hint { margin-top: 12px; font-size: 13px; color: var(--muted); }
 .hint.muted { font-size: 12px; margin-top: 6px; }
