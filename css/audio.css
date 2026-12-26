@@ -42,6 +42,19 @@
   filter: blur(26px) saturate(1.3) brightness(0.9);
 }
 #a-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* 会动的背景（test-media/audio-bg-anim.webp：40 帧、2 秒一轮）盖在静态图上面，加载好了才淡入。
+   加载之前、取不到、或者这台设备不认这种图：看到的都还是底下那张静态图 */
+#a-bg-anim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  pointer-events: none;
+}
+#a-screen.is-anim #a-bg-anim { opacity: 1; }
 #a-pill {
   position: absolute;
   left: 10px;

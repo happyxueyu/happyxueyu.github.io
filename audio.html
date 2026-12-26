@@ -30,6 +30,8 @@
     <div id="a-screen" class="no-plate" role="button" tabindex="0" aria-label="播放 / 暂停">
       <img id="a-bg-fill" alt="" aria-hidden="true" src="test-media/audio-bg.jpg">
       <img id="a-bg" alt="" aria-hidden="true" src="test-media/audio-bg.jpg">
+      <!-- 会动的背景：盖在下面那张静态图上面，地址由程序在页面起来之后再来填；取不到、或者设备不认这种图，看到的还是静态图 -->
+      <img id="a-bg-anim" alt="" aria-hidden="true">
       <!-- 牌子上的日期：位置（y 是字的底边）和字号都按原图（1920×1080）来写，图缩放多大字就跟着多大 -->
       <svg id="a-date" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet" focusable="false" aria-hidden="true">
         <text id="ad-year" class="ad-num ad-year" x="1804" y="69.3" textLength="68" lengthAdjust="spacingAndGlyphs">2026</text>

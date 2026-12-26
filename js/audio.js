@@ -579,6 +579,22 @@ const LUNAR = [
     window.addEventListener("appinstalled", () => { btn.hidden = true; });
   }
 
+  /* ---------- 会动的背景：页面都起来了再去取（约 300 KB），取到了就淡入、盖在静态图上面 ----------
+     取不到、这台设备不认这种图、或者系统设了“减少动态效果”：什么都不变，还是底下那张静态图 */
+  function setupAnimBg() {
+    const el = $("a-bg-anim"), screen = $("a-screen");
+    if (!el || !screen || el.getAttribute("src")) return;
+    try { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch (e) { /* 查不到就照常 */ }
+    const go = () => {
+      el.addEventListener("load", () => { if (el.naturalWidth > 0) screen.classList.add("is-anim"); }, { once: true });
+      el.addEventListener("error", () => { el.style.display = "none"; }, { once: true });
+      el.src = "test-media/audio-bg-anim.webp";
+    };
+    /* 等 load 之后再过 0.8 秒：先让页面、列表、音频预加载起步 */
+    if (document.readyState === "complete") setTimeout(go, 800);
+    else window.addEventListener("load", () => setTimeout(go, 800), { once: true });
+  }
+
   /* ---------- 离线缓存：和播放页共用同一个 Service Worker ---------- */
   function setupServiceWorker() {
     if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
@@ -654,6 +670,7 @@ const LUNAR = [
     setupMediaSession();
     setupInstall();
     setupServiceWorker();
+    setupAnimBg();
     applyLoop();
     applyCol();
     renderPlay(true);
@@ -679,5 +696,7 @@ const LUNAR = [
     seek: (t) => seekTo(t),
     /* 测试用：某一天（年、月、日）的农历 */
     lunar: (y, m, d) => lunarOf(new Date(y, m - 1, d)),
+    /* 测试用：会动的背景（取了没有、显示出来没有、图多大） */
+    anim: () => { const e = $("a-bg-anim"); return { src: !!e.getAttribute("src"), on: $("a-screen").classList.contains("is-anim"), w: e.naturalWidth, h: e.naturalHeight, shown: getComputedStyle(e).display !== "none" }; },
   };
 })();
