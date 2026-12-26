@@ -1294,7 +1294,7 @@ function updateUI() {
   }
   countdownEl.hidden = inSession;
   if (!inSession) {
-    countdownEl.textContent = `离下一场播放（${isTomorrow ? "明天 " : ""}${next.slot.time} ${next.slot.name}）还有 ${formatSpan(ms)}`;
+    countdownEl.textContent = `下场播放还有 ${formatShortSpan(ms)}`;
   }
 
   /* 待机层与预载 */
@@ -1331,6 +1331,15 @@ function formatSpan(ms) {
   if (h > 0) return `${h} 小时 ${m} 分 ${sec} 秒`;
   if (m > 0) return `${m} 分 ${sec} 秒`;
   return `${sec} 秒`;
+}
+/* 播放器下面那一行用的简短说法：只到分（"12 小时 19 分"）；不到一小时只说分；不到一分才说秒 */
+function formatShortSpan(ms) {
+  if (ms < 0) ms = 0;
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${Math.max(1, s)} 秒`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} 分`;
+  return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
 }
 
 /* ---------- 主循环 ---------- */
