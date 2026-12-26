@@ -984,7 +984,8 @@ function onMediaEvent(el) {
   el.addEventListener("playing", () => {
     if (media !== el) return;
     clearStripFreeze(); /* 新画面真正出图，撤掉冻结帧 */
-    playerWrap.classList.add("started"); /* 真正出画面：待机黄底此刻才淡出 */
+    /* 真正出画面：待机黄底此刻才淡出。待机时敲一下屏幕的"预授权"（悄悄试播再暂停）也会走到这里，那不算开播，待机屏要留着 */
+    if (playing) playerWrap.classList.add("started");
     setBuffering(false);
     startBtn.hidden = true;
     pauseRescueTried = 0; /* 恢复正常播放：重置救治等级 */
