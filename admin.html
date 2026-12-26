@@ -4,63 +4,168 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>后台管理 · 工具箱</title>
+  <title>后台 · 工具箱</title>
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/admin.css">
 </head>
 <body class="admin-body">
-  <main class="admin-page">
-    <h1>定时播放 · 后台管理</h1>
-    <p class="muted small">修改保存后，GitHub Pages 约 1~2 分钟自动重建生效，所有访客将按新时间表播放。</p>
-
-    <!-- 实时监控（不需要凭证，打开就能看） -->
-    <section class="admin-card" id="monitor-card">
-      <h2>实时监控 <span class="small muted" id="mon-updated"></span></h2>
-      <p class="muted small">数据来自观众页面上报的计数：实时部分每 20 秒刷新，流量估算每 5 分钟更新，都是估算值。</p>
-      <div id="monitor"></div>
-    </section>
-
-    <!-- 令牌（仅在尚未配置时显示） -->
-    <section class="admin-card" id="token-card" hidden>
-      <h2>首次设置：绑定 GitHub 凭证（仅一次）</h2>
-      <p class="muted small">绑定一次后，本设备以后打开本页直接编辑保存，无需其他操作。</p>
-      <div class="token-row">
-        <input type="password" id="token-input" placeholder="粘贴 GitHub 细粒度访问令牌（仅本仓库 Contents 读写）" autocomplete="off">
-        <button class="btn btn-primary" id="btn-token">验证并保存</button>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1>工具箱 · 后台</h1>
+      <div class="topbar-status small muted">
+        <span id="st-updated">读取中…</span>
+        <span id="st-readstat"></span>
       </div>
-      <div id="token-status" class="small muted"></div>
-      <details class="small muted token-help">
-        <summary>如何创建令牌？（点开看步骤）</summary>
-        <ol>
-          <li>登录 GitHub → 右上角头像 → <strong>Settings</strong></li>
-          <li>左侧最底 <strong>Developer settings</strong> → <strong>Personal access tokens</strong> → <strong>Fine-grained tokens</strong></li>
-          <li><strong>Generate new token</strong>：名称随意；Repository access 选 <strong>Only select repositories</strong> → 选 <code>happyxueyu/happyxueyu.github.io</code></li>
-          <li>Permissions → Repository permissions → <strong>Contents</strong> 设为 <strong>Read and write</strong>，其余保持默认</li>
-          <li>生成后复制令牌（只显示一次），粘贴到上面输入框</li>
-        </ol>
+      <nav class="tabs" id="tabs">
+        <button class="tab is-on" data-tab="live">实时情况</button>
+        <button class="tab" data-tab="query">查询统计</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <!-- ================= 标签页一：实时情况 ================= -->
+    <section class="tabpanel" id="tab-live">
+      <section class="panel" id="sec-now">
+        <div class="panel-h">
+          <h2>现在的情况 <span class="small muted">都是按观众页面上报的计数折算的估算值；本页只读，不影响观众播放</span></h2>
+          <span class="small muted" id="now-status">读取中…</span>
+        </div>
+        <div class="now-grid">
+          <div class="block kpi-hero">
+            <div class="k">正在观看（估）</div>
+            <div class="v" id="now-watching">—</div>
+            <div class="x">按最近 6 分钟的播放心跳折算</div>
+          </div>
+          <div class="block">
+            <div class="block-t">今日到访 <span class="small muted">单位：台</span></div>
+            <div id="now-visits"></div>
+          </div>
+          <div class="block">
+            <div class="block-t">各线路在看台数（估）</div>
+            <div id="now-sources"></div>
+          </div>
+          <div class="block">
+            <div class="block-t">今日事件 <span class="small muted">单位：次</span></div>
+            <div id="now-events" class="mini-grid"></div>
+          </div>
+        </div>
+        <div class="now-foot" id="now-foot"></div>
+        <div class="now-foot muted" id="now-config"></div>
+      </section>
+
+      <div class="row-2">
+        <section class="panel" id="sec-day">
+          <div class="panel-h"><h2>今日汇总</h2><span class="small muted" id="day-status">读取中…</span></div>
+          <div id="st-day"></div>
+        </section>
+        <section class="panel" id="sec-traffic">
+          <div class="panel-h"><h2>流量使用情况 <span class="small muted">估算值</span></h2><span class="small muted" id="traffic-status">读取中…</span></div>
+          <div id="st-traffic"></div>
+        </section>
+      </div>
+
+      <section class="panel" id="sec-timeline">
+        <div class="panel-h">
+          <h2>在线人数随时间的变化 <span class="small muted">每 5 分钟一格，按正在使用的线路分</span></h2>
+          <span class="small muted" id="timeline-status">读取中…</span>
+        </div>
+        <div id="st-timeline"></div>
+      </section>
+
+      <details class="panel plan" id="plan">
+        <summary>改播放时间 / 换视频 <span class="small muted">不常用，点开才是凭证、场次编辑、保存并发布</span></summary>
+
+        <!-- 令牌（仅在尚未配置时显示） -->
+        <section class="admin-card" id="token-card" hidden>
+          <h2>首次设置：绑定 GitHub 凭证（仅一次）</h2>
+          <p class="muted small">绑定一次后，本设备以后打开本页直接编辑保存，无需其他操作。</p>
+          <div class="token-row">
+            <input type="password" id="token-input" placeholder="粘贴 GitHub 细粒度访问令牌（仅本仓库 Contents 读写）" autocomplete="off">
+            <button class="btn btn-primary" id="btn-token">验证并保存</button>
+          </div>
+          <div id="token-status" class="small muted"></div>
+          <details class="small muted token-help">
+            <summary>如何创建令牌？（点开看步骤）</summary>
+            <ol>
+              <li>登录 GitHub → 右上角头像 → <strong>Settings</strong></li>
+              <li>左侧最底 <strong>Developer settings</strong> → <strong>Personal access tokens</strong> → <strong>Fine-grained tokens</strong></li>
+              <li><strong>Generate new token</strong>：名称随意；Repository access 选 <strong>Only select repositories</strong> → 选 <code>happyxueyu/happyxueyu.github.io</code></li>
+              <li>Permissions → Repository permissions → <strong>Contents</strong> 设为 <strong>Read and write</strong>，其余保持默认</li>
+              <li>生成后复制令牌（只显示一次），粘贴到上面输入框</li>
+            </ol>
+          </details>
+        </section>
+
+        <!-- 编辑配置 -->
+        <section class="admin-card" id="editor-card" hidden>
+          <h2>播放计划</h2>
+          <div class="grace-row">
+            <label for="grace-input">开课后补播宽限期（分钟）</label>
+            <input type="number" id="grace-input" min="1" max="120" step="1">
+          </div>
+          <div id="session-list"></div>
+          <button class="btn" id="btn-add">＋ 增加一场</button>
+        </section>
+
+        <!-- 保存 -->
+        <section class="admin-card admin-actions" id="save-card" hidden>
+          <button class="btn btn-primary" id="btn-save">保存并发布</button>
+          <span id="save-status" class="small muted"></span>
+        </section>
       </details>
     </section>
 
-    <!-- 编辑配置 -->
-    <section class="admin-card" id="editor-card" hidden>
-      <h2>播放计划</h2>
-      <div class="grace-row">
-        <label for="grace-input">开课后补播宽限期（分钟）</label>
-        <input type="number" id="grace-input" min="1" max="120" step="1">
-      </div>
-      <div id="session-list"></div>
-      <button class="btn" id="btn-add">＋ 增加一场</button>
-    </section>
+    <!-- ================= 标签页二：查询统计 ================= -->
+    <section class="tabpanel" id="tab-query" hidden>
+      <section class="panel">
+        <div class="q-row">
+          <div class="seg" id="q-kind">
+            <button data-v="daily" class="is-on">访问人数</button><button data-v="devices">终端明细</button>
+          </div>
+          <label>日期 <input type="date" id="q-from"> – <input type="date" id="q-to"></label>
+          <span class="presets" id="q-presets">
+            <button data-p="today">今天</button><button data-p="yesterday">昨天</button><button data-p="7">近 7 天</button>
+            <button data-p="month">本月</button><button data-p="lastmonth">上月</button><button data-p="all">全部</button>
+          </span>
+          <label>场次 <select id="q-ses"><option value="">全部</option></select></label>
+          <button class="btn btn-primary" id="q-run">统计</button>
+          <button class="btn" id="q-export">导出表格（CSV）</button>
+        </div>
+        <div class="q-row" id="q-dev-filters" hidden>
+          <label>终端类型 <select id="q-f-t"><option value="">全部</option></select></label>
+          <label>系统 <select id="q-f-o"><option value="">全部</option></select></label>
+          <label>浏览器 <select id="q-f-b"><option value="">全部</option></select></label>
+          <label>网络 <select id="q-f-n"><option value="">全部</option></select></label>
+          <label>预存状态 <select id="q-f-pre">
+            <option value="">全部</option><option value="done">已完成</option><option value="part">未完成</option>
+            <option value="blocked">受阻</option><option value="off">未开启</option><option value="other">其它 / 旧版</option>
+          </select></label>
+          <label>页面版本 <select id="q-f-v"><option value="">全部</option></select></label>
+          <label>地区 / 关键字 <input type="text" id="q-f-kw" placeholder="省、市、运营商或任意词" size="18"></label>
+        </div>
+      </section>
 
-    <!-- 保存 -->
-    <section class="admin-card admin-actions" id="save-card" hidden>
-      <button class="btn btn-primary" id="btn-save">保存并发布</button>
-      <span id="save-status" class="small muted"></span>
+      <section class="panel">
+        <div class="panel-h"><h2>统计 <span class="small muted" id="q-scope"></span></h2></div>
+        <div id="q-stats"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-h">
+          <h2>列表 <span class="small muted" id="q-count"></span></h2>
+          <span class="small muted">点表头可以排序</span>
+        </div>
+        <div id="q-list"></div>
+      </section>
+
+      <div class="saved-line" id="q-saved"></div>
     </section>
   </main>
 
   <div id="toast-container"></div>
-  <script src="js/monitor.js"></script>
+  <script src="js/stats.js"></script>
   <script src="js/admin.js"></script>
 </body>
 </html>

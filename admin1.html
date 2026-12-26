@@ -4,66 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>观看统计 · 工具箱</title>
-  <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css">
-  <style>
-    .stat-cards { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
-    .stat-cards > div { flex: 1 1 150px; min-width: 140px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
-    .stat-cards .k { font-size: 12px; opacity: .7; }
-    .stat-cards .v { font-size: 22px; font-weight: 600; line-height: 1.25; }
-    .stat-cards .x { font-size: 12px; opacity: .75; }
-    .stat-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    .stat-table th, .stat-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
-    .stat-table th:first-child, .stat-table td:first-child { text-align: left; }
-    .stat-table th { color: var(--muted); font-weight: 500; }
-    .stat-note { font-size: 12px; opacity: .75; margin: 4px 0; }
-    .stat-wrap { overflow-x: auto; }
-    .stat-h3 { font-size: 15px; margin: 10px 0 4px; }
-  </style>
+  <title>跳转中… · 工具箱</title>
+  <meta http-equiv="refresh" content="0; url=admin.html#query">
+  <script>location.replace("admin.html#query");</script>
 </head>
 <body class="admin-body">
-  <main class="admin-page">
-    <h1>观看统计</h1>
-    <p class="muted small">都是按观众页面上报的计数折算出来的估算值；本页只读，不影响观众播放。<span id="st-updated"></span></p>
-
-    <section class="admin-card">
-      <h2>当前情况</h2>
-      <div id="st-now" class="stat-note">读取中…</div>
-    </section>
-
-    <section class="admin-card">
-      <h2>在线人数随时间的变化 <span class="small muted">每 5 分钟一格，按正在使用的线路分</span></h2>
-      <div id="st-timeline" class="stat-note">读取中…（计数服务限速，首轮约需 1–2 分钟）</div>
-    </section>
-
-    <section class="admin-card">
-      <h2>今日汇总</h2>
-      <div id="st-day" class="stat-note">读取中…</div>
-    </section>
-
-    <section class="admin-card">
-      <h2>流量使用情况</h2>
-      <div id="st-traffic" class="stat-note">读取中…</div>
-    </section>
-
-    <section class="admin-card">
-      <h2>终端明细 <span class="small muted">每台设备一行，每天一份；大约每分钟更新</span></h2>
-      <div id="st-dev-key" class="stat-note" hidden>
-        这一部分需要管理口令（建接收程序时设置的那个），在这台设备上只需填一次：
-        <input type="password" id="st-dev-key-input" autocomplete="off" placeholder="管理口令" style="margin:0 6px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:transparent;color:inherit;">
-        <button class="btn" id="st-dev-key-save">保存口令</button>
-        <span id="st-dev-key-msg"></span>
-      </div>
-      <div class="stat-note">
-        日期 <select id="st-dev-day" style="margin:0 12px 0 4px;padding:2px 6px;border:1px solid var(--border);border-radius:6px;background:transparent;color:inherit;"></select>
-        <button class="btn" id="st-dev-sort" style="margin-right:12px;">排序：按登入时间</button>
-        <span id="st-dev-sum"></span>
-      </div>
-      <div id="st-devices" class="stat-note">读取中…</div>
-    </section>
-
-  </main>
-  <script src="js/admin1.js"></script>
+  <p class="muted small">原来的"观看统计"已经并进后台页，正在跳转… <a href="admin.html#query">点这里过去</a></p>
 </body>
 </html>
