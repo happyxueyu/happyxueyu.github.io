@@ -403,6 +403,7 @@
       storedAll: keep.storedAll, blocked: byId(keep.blocked, BLOCKED),
       final: false, empty: !sum(visits) && !sum(joined) && !sum(ended) && [...visits, ...joined, ...ended].every((v) => typeof v === "number"),
     });
+    if (apiKey) renderSavedLine(); /* 今天这份刚存好："已保存"那一行马上更新（数里就多了今天） */
   }
 
   /* ---------- 今日汇总 ---------- */
@@ -641,7 +642,7 @@
         if (r.ok && r.j && Array.isArray(r.j.days)) {
           cloudOk = true;
           cloudSet.clear();
-          r.j.days.forEach((x) => { if (x && (x.final || x.empty)) cloudSet.add(x.day); });
+          r.j.days.forEach((x) => { if (x && x.final && !x.empty) cloudSet.add(x.day); }); /* 只数有数据的日子，和前面"访问人数 N 天"一个数法 */
           if (await mergeCloud(r.j.days)) changed = true;
           /* 本机已经存好、云端还没有（或没存全）的日子：传上去 */
           const up = [];
@@ -654,7 +655,7 @@
           }
           for (let i = 0; i < up.length && cloudOk; i += 60) {
             const s = await apiPost("/visits/save", { days: up.slice(i, i + 60) });
-            if (s.ok) (s.j.saved || []).forEach((d) => cloudSet.add(d));
+            if (s.ok) up.slice(i, i + 60).forEach((rec) => { if (!rec.empty) cloudSet.add(rec.day); });
             else cloudOk = false;
           }
           if (cloudOk) {
@@ -664,7 +665,7 @@
             for (let i = 0; i < 8 && missing.length; i += 1) {
               const s = await api("/visits/sync?days=2&ses=" + encodeURIComponent(sessions().map((s2) => s2.id).join(",")));
               if (!s.ok || s.status === 401 || (s.j && s.j.ok === false)) { useLocal = true; break; }
-              (s.j.days || []).forEach((x) => { if (x && (x.final || x.empty)) cloudSet.add(x.day); });
+              (s.j.days || []).forEach((x) => { if (x && x.final && !x.empty) cloudSet.add(x.day); });
               if (await mergeCloud(s.j.days)) changed = true;
               const left = missing.filter((day) => !settled(day));
               if (left.length >= missing.length) break; /* 没有进展：别在这儿干等，下一轮再看 */
