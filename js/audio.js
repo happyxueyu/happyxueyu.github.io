@@ -708,6 +708,66 @@ const LUNAR = [
     audio.addEventListener("pause", () => { if (pending) { pending = false; location.reload(); } });
   }
 
+  /* ---------- 屏幕常亮：进了这一页就尽量让屏幕一直亮着（手机浏览器支持的话，和播放页一个做法） ----------
+     退到后台系统会自动放开；回到前台、点了屏幕、按了播放，再重新开。浏览器不支持、或者系统不让（比如省电模式）：什么都不变 */
+  let wakeLock = null, wakeNote = "";
+  async function requestWakeLock() {
+    try {
+      if (!("wakeLock" in navigator)) { wakeNote = "unsupported"; return; }
+      if (document.visibilityState !== "visible" || (wakeLock && !wakeLock.released)) return;
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeNote = "held";
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } catch (e) {
+      wakeLock = null;
+      wakeNote = (e && e.name) || "error";
+    }
+  }
+
+  /* ---------- 右上角的“⟳ 更新”键：当场换成本站最新的这一页 ----------
+     离线缓存的规矩是“先给缓存里的旧版、后台才悄悄更新”，所以每次改完，打开过的手机要第二次打开才是新版。
+     点这个键：把这一页自己的几个文件从线上重新取一遍、换掉手机里存的旧版，再重新加载，一次就是新版；
+     没联网、网络太慢：提示一句，页面照旧 */
+  const UPDATE_FILES = ["audio.html", "audio.json", "css/audio.css", "js/audio-store.js", "js/audio.js", "manifest-audio.json"];
+  let updating = false;
+  function withTimeout(p, ms) {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error("timeout")), ms);
+      p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+    });
+  }
+  async function updateNow() {
+    if (updating) return;
+    updating = true;
+    toast("正在更新…", "info", 12000);
+    const stamp = Date.now();
+    const url = (f) => new URL(f, location.href).href;
+    try {
+      /* 地址后面带一个数：离线缓存里没有这个地址的旧版，只能联网取最新的（顺便绕开浏览器自己的缓存） */
+      const fresh = await withTimeout(Promise.all(UPDATE_FILES.map(async (f) => {
+        const res = await fetch(url(f) + "?_=" + stamp, { cache: "reload" });
+        if (!res.ok) throw new Error(f + " " + res.status);
+        return [f, res];
+      })), 12000);
+      if (window.caches) {
+        /* 换掉离线缓存里的旧版：找存着这一页的那个缓存 */
+        let cache = null;
+        for (const k of await caches.keys()) { const c = await caches.open(k); if (await c.match(url("audio.html"))) { cache = c; break; } }
+        if (cache) {
+          for (const it of fresh) await cache.put(url(it[0]), it[1]);
+          /* 刚才带数的那些地址，缓存程序也各存了一份：清掉 */
+          for (const f of UPDATE_FILES) await cache.delete(url(f) + "?_=" + stamp);
+        }
+      }
+      saveState();                                /* 正在放着：记下位置，重新加载之后停在那里 */
+      location.reload();
+    } catch (e) {
+      toast(navigator.onLine ? "网络太慢，没更新成；等一会儿再点一次" : "现在没联网，更新不了；联网后再点", "error", 3500);
+    } finally {
+      updating = false;
+    }
+  }
+
   /* ---------- 事件 ---------- */
   function wire() {
     $("a-play").addEventListener("click", toggle);
@@ -717,6 +777,8 @@ const LUNAR = [
     $("a-screen").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
     $("a-loop").addEventListener("click", () => { state.loop = LOOP_NEXT[state.loop] || "list"; applyLoop(); saveState(); toast(LOOP_TIP[state.loop], "info", 2200); });
     $("a-list-toggle").addEventListener("click", () => { state.col = !state.col; applyCol(); saveState(); });
+    const rb = $("refresh-btn");
+    if (rb) rb.addEventListener("click", updateNow);   /* 旧版页面上没有这个键：那就没有 */
     seek.addEventListener("input", () => {
       seeking = true;
       const p = +seek.value / 1000;
@@ -756,6 +818,8 @@ const LUNAR = [
     });
     const save = () => saveState();
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") save(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWakeLock(); });
+    document.addEventListener("pointerdown", () => requestWakeLock(), true);   /* 有的浏览器要人点过一下才给开 */
     window.addEventListener("pagehide", save);
   }
 
@@ -768,6 +832,7 @@ const LUNAR = [
     setupInstall();
     setupServiceWorker();
     setupAnimBg();
+    requestWakeLock();
     applyLoop();
     applyCol();
     renderPlay(true);
@@ -792,6 +857,7 @@ const LUNAR = [
   /* 测试和排查用 */
   window.__audio = {
     get cur() { return cur; }, get local() { return usingLocal; },
+    wake: () => (wakeLock ? "held" : (wakeNote || "none")),
     state: () => ({ cur, seg: curSeg, nseg: cur >= 0 && tracks[cur] ? tracks[cur].segs.length : 0, g: segStart + (audio.currentTime || 0), gd: duration(),
                     local: usingLocal, paused: audio.paused, ended: audio.ended, t: audio.currentTime, d: audio.duration, rs: audio.readyState, err: audio.error ? audio.error.code : 0,
                     wantPlay, netFails, failing, seen: state.seen, loop: state.loop, preload: audio.preload, ns: audio.networkState, src: (audio.currentSrc || "").slice(0, 40), pill: $("a-pill").hidden ? "" : $("a-pill").textContent }),
