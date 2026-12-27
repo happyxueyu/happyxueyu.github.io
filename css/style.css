@@ -262,6 +262,7 @@ a:hover { text-decoration: underline; }
 
 #player-state {
   position: absolute;
+  z-index: 3; /* 要在条带版式的静止图（第 1 层）和垫字幕条的画布（第 2 层）上面，不然 D 版那几段里牌子被静止图盖住 */
   top: 10px;
   right: 10px;
   font-size: 10px; /* 小字：不挡画面顶上的字 */
@@ -378,9 +379,13 @@ a:hover { text-decoration: underline; }
 #visit-count > .u-row > * { padding: 1px 0; white-space: nowrap; }
 /* 每一行的名字前头都留出同样宽的一小块（13px）：正在播的那一场的点画在这块空位里，不占名字的地方，
    有点的行和没点的行名字对齐，点出现、消失时别的数也不会左右跳 */
-.u-name { grid-column: 1; position: relative; padding-left: 13px; } /* 每一行从第 1 栏起排（没人来的那一行只有两格，也要另起一行） */
+.u-name { grid-column: 1; position: relative; } /* 每一行从第 1 栏起排（没人来的那一行只有两格，也要另起一行） */
+/* 名字前头留出的那一小块：写法要压过上面“#visit-count > .u-row > *”那条（它把内边距定成 0），不然点会压在第一个字上 */
+#visit-count > .u-row > .u-name { padding-left: 13px; }
 #visit-count .cnt {
   justify-self: end;
+  min-width: 4ch;    /* 留够 4 个数字的位置（上百、上千都不挤动后面的字） */
+  text-align: right; /* 数少了靠右，空位留在前面 */
   padding: 0 1px 0 2px; /* 数和前后的字之间留一点缝 */
   color: var(--accent-2); /* 与场次时间同色（蓝） */
   font-weight: 700;
@@ -750,7 +755,7 @@ body.fs-fake #player-wrap {
     --p-ver-fs: 12.5px; --p-ver-btn: 3px 12px; --p-ver-bot: 10px;
     --p-slot-fs: 12.5px; --p-slot-pad: 3px 12px; --p-slot-gap: 4px; --p-slot-bot: 4px;
     --p-install-pad: 4px 12px; --p-install-top: 6px;
-    --p-use-fs: 12.5px; --p-use-top: 8px;
+    --p-use-fs: clamp(11px, 3.4vw, 12.5px); --p-use-top: 8px; /* 窄手机上这三个数各留 4 位，字要小一点才放得下 */
     --p-hint: 12px; --p-hint-top: 6px;
     --p-foot: 46px;
     display: flex;
