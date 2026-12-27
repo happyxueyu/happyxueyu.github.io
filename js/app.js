@@ -13,18 +13,17 @@
 /* ---------- 内置默认计划（兜底，简版；完整场景表在 config.json） ---------- */
 const DEFAULT_SCHEDULE = [
   {
-    id: "am", name: "早课D", time: "05:30",
+    id: "am", name: "早课", time: "05:30",
     videos: ["test-media/am-i0b.mp4"],
     durationSec: 3738.13,
   },
   {
-    id: "pf", name: "晚课F", time: "19:00",
-    videos: ["test-media/pf-i0b.mp4", "test-media/pf-s00b.mp4", "test-media/pf-s01b.mp4", "test-media/pf-s02b.mp4",
-      "test-media/pf-s03b.mp4", "test-media/pf-s04b.mp4", "test-media/pf-s05c.mp4", "test-media/pf-e0b.mp4"],
-    durationSec: 3576.22,
+    id: "pf", name: "晚课1", time: "19:00",
+    videos: ["test-media/am-i0b.mp4"],
+    durationSec: 3738.13,
   },
   {
-    id: "pm", name: "晚课D", time: "20:00",
+    id: "pm", name: "晚课2", time: "20:00",
     videos: ["test-media/pm-i0b.mp4"],
     durationSec: 7352.8,
   },
@@ -34,6 +33,78 @@ const SESSION_TAIL_SEC = 120; /* 结束后的缓冲窗口 */
 
 let SCHEDULE = DEFAULT_SCHEDULE;
 let GRACE_MIN = DEFAULT_GRACE_MIN;
+
+/* ---------- 播放版本（D 版 / F 版）----------
+   每一场按“这台设备选的版本”取一套内容：config.json 里场次自己的字段就是默认版本（D 版），
+   versions.F 里写 F 版那一套（文件、各段时长、总长）；没写 versions 的场次，两个版本放的一样。
+   默认 D 版，选过就记住。页面里一律读 VIEW（按当前版本解析后的场次），不直接读 SCHEDULE。 */
+const VERSION_KEY = "jjq_version";
+let versionReady = false; /* 配置读到了、这台设备用的是哪一版定下来了。记人数要等这一步：一进来就选着 F 版的要记成 F 用户 */
+let VERSIONS = [{ id: "D", name: "D 版" }, { id: "F", name: "F 版" }];
+let curVersion = "D";
+let VIEW = []; /* 按当前版本解析后的场次 */
+
+function readVersion(cfg) {
+  if (cfg && Array.isArray(cfg.versions) && cfg.versions.length) {
+    VERSIONS = cfg.versions.filter((v) => v && v.id).map((v) => ({ id: String(v.id), name: v.name || `${v.id} 版` }));
+  }
+  let saved = "";
+  try { saved = localStorage.getItem(VERSION_KEY) || ""; } catch (e) { /* 忽略 */ }
+  const def = (cfg && cfg.defaultVersion) || VERSIONS[0].id;
+  curVersion = VERSIONS.some((v) => v.id === saved) ? saved : (VERSIONS.some((v) => v.id === def) ? def : VERSIONS[0].id);
+  versionReady = true;
+}
+function versionName(id) {
+  const v = VERSIONS.find((x) => x.id === id);
+  return v ? v.name : id;
+}
+/* 把“场次 + 版本”变成实际要播的一套：
+   videos 照旧是文件表，partDurations 照旧是每段视频本身的长度（秒）；
+   rates 是每段的速度（没写就是 1）；wallDur[i] = 第 i 段按速度走完要多少秒（墙上时间）；cum[i] = 第 i 段在本场里的起点（墙上时间）；
+   durationSec = 这一场按速度走完的总长（墙上时间） */
+function resolveSlot(slot, ver) {
+  const alt = slot.versions && slot.versions[ver];
+  const src = alt || slot;
+  const videos = Array.isArray(src.videos) ? src.videos.slice() : [];
+  const durs = Array.isArray(src.partDurations) ? src.partDurations.slice() : null;
+  const rates = Array.isArray(src.rates) && durs && src.rates.length >= durs.length ? src.rates.slice(0, durs.length) : null;
+  const cum = [];
+  const wallDur = [];
+  let acc = 0;
+  const n = durs ? durs.length : 0;
+  for (let i = 0; i < n; i++) {
+    const r = rates && rates[i] > 0 ? rates[i] : 1;
+    cum.push(acc);
+    wallDur.push(durs[i] / r);
+    acc += durs[i] / r;
+  }
+  const out = Object.assign({}, slot, { videos, partDurations: durs, rates, cum, wallDur });
+  if (alt) { /* 另一版那套自己带没带静止图的设置 */
+    out.stripBg = alt.stripBg;
+    out.stripFrom = alt.stripFrom;
+    out.stripTo = alt.stripTo;
+  }
+  out.durationSec = typeof src.durationSec === "number" && src.durationSec > 0 ? src.durationSec : (durs ? acc : slot.durationSec);
+  return out;
+}
+function rebuildView() { VIEW = SCHEDULE.map((s) => resolveSlot(s, curVersion)); }
+function rateOf(i) {
+  const r = currentSlot && currentSlot.rates;
+  return r && r[i] > 0 ? r[i] : 1;
+}
+/* 交给预存模块的清单：每一场的文件表 = 两版合起来去重（当前版本的排前面，先用到的先存）。
+   预存模块只认 videos，这样两版的文件都会存下来，切换版本时本机照样有副本；文件数还是 29 个 */
+function offlineConfig(cfg) {
+  const schedule = (Array.isArray(cfg.schedule) ? cfg.schedule : []).map((s) => {
+    const files = [];
+    const seen = new Set();
+    const add = (list) => { for (const v of list || []) { if (!seen.has(v)) { seen.add(v); files.push(v); } } };
+    add(resolveSlot(s, curVersion).videos);
+    for (const v of VERSIONS) add(resolveSlot(s, v.id).videos);
+    return Object.assign({}, s, { videos: files });
+  });
+  return Object.assign({}, cfg, { schedule });
+}
 
 /* ---------- 元素 ---------- */
 const video = document.getElementById("video");
@@ -312,7 +383,7 @@ function recoverStall(t) {
   /* 进场阶段还没出过画面就重连：要回到的是"当前的直播位置"，而不是卡住的位置（此时还是 0） */
   if (wasJoining && liveMode && currentSlot && currentSlot.partDurations) {
     const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
-    if (loc.idx === queueIndex) t = loc.offset;
+    if (loc.idx === queueIndex) t = loc.media; /* 视频里的位置 */
   }
   /* 中止预滚/待命，避免旧连接残留 */
   prerollOn = false;
@@ -331,6 +402,7 @@ function recoverStall(t) {
   starveStarted = 0;
   bufHist.length = 0;
   media.src = url;
+  applyRate(media, queueIndex);
   const onMeta = () => {
     media.removeEventListener("loadedmetadata", onMeta);
     try { media.currentTime = Math.min(t, Math.max(0, (isFinite(media.duration) ? media.duration : t) - 0.3)); } catch (e) {}
@@ -369,7 +441,7 @@ function sessionDurationSec(slot) {
 function liveSession() {
   const now = Date.now();
   let tail = null;
-  for (const slot of SCHEDULE) {
+  for (const slot of VIEW) {
     const start = slotDate(slot).getTime();
     const dur = (slot.durationSec || 0) * 1000 || Infinity;
     if (now < start) continue;
@@ -607,31 +679,52 @@ async function startPlay(slot, opts = {}) {
     syncSceneToTime(cum0);
     await tryPlay(video);
   } else {
-    /* —— 视频模式（分段连播 + 精准同步进场） —— */
-    playerWrap.classList.remove("audio-mode");
-    media = video;
-    standbyEl = video2;
-    setFrontEl(video);
-    audioEl.pause();
-    video2.pause();
-    queue = slot.videos.slice();
-    let partIdx = 0;
-    let offset = opts.seek || 0;
-    if (slot.partDurations) {
-      let acc = 0;
-      for (let i = 0; i < slot.partDurations.length; i++) {
-        if (offset < acc + slot.partDurations[i]) { partIdx = i; offset -= acc; break; }
-        acc += slot.partDurations[i];
-        partIdx = i + 1;
-      }
-      if (partIdx >= queue.length) { finishSession(); return; } /* 进场时本场已播完 */
-    }
-    queueIndex = partIdx;
-    standbyArmedIdx = -1;
-    if (slot.stripBg) { const p = new Image(); p.src = mediaUrl(slot.stripBg); }
-    applyStripLayout();
-    await playCurrentPart(offset);
+    await startVideoSession(slot, opts);
   }
+}
+
+/* 视频模式开场：装好这一场的分段，按进场秒数落到该落的地方。开始播一场走这里，播放中切换版本也走这里 */
+async function startVideoSession(slot, opts = {}) {
+  stopVideoPlayback(); /* 两个播放器都停下来、作废预滚和待命（切换版本时把上一套清干净） */
+  queue = [];
+  queueIndex = 0;
+  video.dataset.pre = ""; /* 待机画面"用副本"的标记作废 */
+  joinPending = false;
+  awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
+  playerWrap.classList.remove("audio-mode");
+  media = video;
+  standbyEl = video2;
+  setFrontEl(video);
+  audioEl.pause();
+  video2.pause();
+  queue = slot.videos.slice();
+  let partIdx = 0;
+  let offset = opts.seek || 0; /* 进场时本场已经播了多少秒（墙上时间） */
+  if (slot.partDurations) {
+    let acc = 0;
+    for (let i = 0; i < slot.wallDur.length; i++) {
+      if (offset < acc + slot.wallDur[i]) { partIdx = i; offset -= acc; break; }
+      acc += slot.wallDur[i];
+      partIdx = i + 1;
+    }
+    if (partIdx >= queue.length) { finishSession(); return; } /* 进场时本场已播完 */
+    const r = slot.rates && slot.rates[partIdx] > 0 ? slot.rates[partIdx] : 1;
+    offset *= r; /* 墙上时间换算成这一段视频里的位置 */
+  }
+  queueIndex = partIdx;
+  standbyArmedIdx = -1;
+  if (slot.stripBg) { const p = new Image(); p.src = mediaUrl(slot.stripBg); }
+  applyStripLayout();
+  await playCurrentPart(offset);
+}
+function stopVideoPlayback() {
+  prerollOn = false;
+  clearInterval(prerollWatchTimer);
+  standbyArmedIdx = -1;
+  standbyRel = "";
+  try { video.pause(); } catch (e) { /* 忽略 */ }
+  try { video2.pause(); } catch (e) { /* 忽略 */ }
+  clearStripFreeze();
 }
 
 const startBtn = document.getElementById("start-btn");
@@ -663,6 +756,19 @@ startBtn.addEventListener("click", () => {
 /* ---------- 双播放器无缝接力 ---------- */
 const video2 = document.getElementById("video2");
 let standbyEl = video2; /* 预载下段的后台播放器 */
+
+/* 第 idx 段按它的速度播（比如晚课1 的六段 1.05）：地址一换，浏览器会把速度重置回 1，
+   所以每次装好片源都要再设一遍；速度不是 1 的时候明确要求音调不变 */
+function applyRate(el, idx) {
+  if (!el) return;
+  const r = rateOf(idx);
+  if (r !== 1) {
+    try { el.preservesPitch = true; } catch (e) { /* 忽略 */ }
+    try { el.webkitPreservesPitch = true; } catch (e) { /* 忽略 */ }
+  }
+  try { if (el.defaultPlaybackRate !== r) el.defaultPlaybackRate = r; } catch (e) { /* 忽略 */ }
+  try { if (el.playbackRate !== r) el.playbackRate = r; } catch (e) { /* 忽略 */ }
+}
 
 function setFrontEl(el) {
   const other = el === video ? video2 : video;
@@ -698,23 +804,31 @@ function loadStandbyNext(force = false) {
   /* 用哪个地址预载是异步决定的（要先看本机有没有存好的副本）：回来时情况变了就不装 */
   const arm = (url) => {
     if (!playing || standbyArmedIdx !== queueIndex || queue[queueIndex + 1] !== next) return;
+    /* 管道预热：加载完成后静音播一瞬立即暂停，解码器/音频通道进入热备，
+       真正换轨时零冷启动，消除最后几十毫秒顿挫 */
+    const warm = () => {
+      const wasMuted = standbyEl.muted;
+      standbyEl.muted = true;
+      standbyEl.play().then(() => {
+        standbyEl.pause();
+        standbyEl.currentTime = 0;
+        standbyEl.muted = wasMuted;
+      }).catch(() => { standbyEl.muted = wasMuted; });
+    };
     if (standbyEl.src !== url) {
       standbyEl.muted = media.muted;
       standbyEl.volume = media.volume;
       standbyRel = next;
       standbyEl.src = url; /* preload=auto，自动加载首帧待命（本机有副本时是副本地址） */
-      /* 管道预热：加载完成后静音播一瞬立即暂停，解码器/音频通道进入热备，
-         真正换轨时零冷启动，消除最后几十毫秒顿挫 */
-      standbyEl.addEventListener("canplaythrough", () => {
-        const wasMuted = standbyEl.muted;
-        standbyEl.muted = true;
-        standbyEl.play().then(() => {
-          standbyEl.pause();
-          standbyEl.currentTime = 0;
-          standbyEl.muted = wasMuted;
-        }).catch(() => { standbyEl.muted = wasMuted; });
-      }, { once: true });
+      standbyEl.addEventListener("canplaythrough", warm, { once: true });
+    } else if (standbyEl.ended || standbyEl.currentTime > 0.5 || standbyEl.error) {
+      /* 同一个地址这个播放器刚才放过、停在末尾（比如同一段要再放一遍）：归零重新加载，
+         不然换轨时它会停在结尾不动，整场卡住 */
+      standbyRel = next;
+      standbyEl.load();
+      standbyEl.addEventListener("canplaythrough", warm, { once: true });
     }
+    applyRate(standbyEl, queueIndex + 1); /* 下一段的速度 */
   };
   const net = videoUrl(next);
   if (window.JJQOffline) JJQOffline.sourceFor(next, net).then(arm, () => arm(net));
@@ -739,6 +853,7 @@ function handoverToStandby() {
   media.muted = wasMuted;
   setFrontEl(media);
   queueIndex += 1;
+  applyRate(media, queueIndex);
   noteSegmentSrc(); /* 预滚交接：新段可能不等出画面事件，这里补记 */
   playerState.textContent = "播放中"; /* 只写“播放中”，不带第几段：牌子小，不挡画面顶上的字 */
   applyStripLayout();
@@ -752,6 +867,7 @@ function maybePreroll() {
   prerollOn = true;
   const fire = () => {
     if (!prerollOn) return;
+    applyRate(standbyEl, queueIndex + 1);
     try { standbyEl.currentTime = 0; } catch (e) {}
     standbyEl.volume = media.volume;
     standbyEl.muted = true; /* 静音预启动，交接瞬间才出声 */
@@ -829,13 +945,14 @@ async function playCurrentPart(startAt = 0) {
   }
   if (queue[queueIndex] !== rel) return; /* 等待期间场次已变化 */
   const same = media.src === url;
-  if (!same || media.error) {
+  if (!same || media.error || media.ended) {
     lastDataAt = Date.now();
     starveStarted = 0;
     bufHist.length = 0;
     media.src = url; /* 已预载则不重载 */
-    if (same) media.load(); /* 地址没变、但上一次加载出了错（待机时预载失败）：强制重新加载，否则会一直卡在出错状态 */
+    if (same) media.load(); /* 地址没变、但上一次加载出了错（待机时预载失败）或者已经播到了末尾：强制重新加载 */
   }
+  applyRate(media, queueIndex); /* 这一段的速度 */
   if (startAt > 0) {
     joinPending = true; /* 定位完成前 currentTime 还停在 0，不能拿它去算"落后多少" */
     const seekWhenReady = () => {
@@ -843,7 +960,7 @@ async function playCurrentPart(startAt = 0) {
       /* 落点取"视频头到手那一刻"的直播位置：读视频头花掉的时间不算落后（慢网下能少落后十几秒） */
       if (liveMode && currentSlot && currentSlot.partDurations) {
         const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
-        if (loc.idx === queueIndex) target = loc.offset;
+        if (loc.idx === queueIndex) target = loc.media; /* 视频里的位置（已乘上这一段的速度） */
       }
       try { media.currentTime = target; } catch (e) {}
     };
@@ -865,22 +982,22 @@ const LIVE_HARD_RESYNC = 120;   /* 秒：落后超过它就直接跳到直播位
 const LIVE_JUMP_MIN_GAIN = 6;   /* 秒：一次前跳至少要缩短这么多，太碎的小跳不做 */
 const LIVE_JUMP_RUNWAY = 12;    /* 秒：落点后面至少要有这么多秒已缓冲的画面（跳过去不用再等加载） */
 
-/* 把"本场已播秒数"换算成第几段的第几秒 */
+/* 把"本场已播秒数"（墙上时间）换算成第几段的第几秒；
+   offset = 这一段里已经过去的墙上时间，media = 换算到这一段视频里的位置（乘上这一段的速度，设 currentTime 用它） */
 function locateInQueue(t) {
-  const durs = (currentSlot && currentSlot.partDurations) || [];
+  const durs = (currentSlot && currentSlot.wallDur) || [];
   let acc = 0;
   for (let i = 0; i < durs.length; i++) {
-    if (t < acc + durs[i]) return { idx: i, offset: t - acc };
+    if (t < acc + durs[i]) return { idx: i, offset: t - acc, media: (t - acc) * rateOf(i) };
     acc += durs[i];
   }
-  return { idx: queue.length, offset: 0 };
+  return { idx: queue.length, offset: 0, media: 0 };
 }
 /* 当前画面相对统一进度落后了多少秒（负数 = 跑到了时钟前面） */
 function liveBehindSec() {
   if (!currentSlot || !currentSlot.partDurations) return 0;
-  let acc = 0;
-  for (let i = 0; i < queueIndex && i < currentSlot.partDurations.length; i++) acc += currentSlot.partDurations[i];
-  const pos = acc + (isFinite(media.currentTime) ? media.currentTime : 0);
+  const acc = currentSlot.cum[Math.min(queueIndex, currentSlot.cum.length - 1)] || 0; /* 前面各段按速度走完用掉的墙上时间 */
+  const pos = acc + (isFinite(media.currentTime) ? media.currentTime : 0) / rateOf(queueIndex);
   return (Date.now() - sessionStartMs) / 1000 - pos;
 }
 function liveSeekTo(offset) {
@@ -897,7 +1014,7 @@ function syncToLive(allowPaused) {
   const behind = liveBehindSec();
   if (behind <= LIVE_TOLERANCE) return;
   if (loc.idx === queueIndex) {
-    if (behind > LIVE_HARD_RESYNC) { liveSeekTo(loc.offset); return; }
+    if (behind > LIVE_HARD_RESYNC) { liveSeekTo(loc.media); return; }
     /* 软追赶：在已缓冲的范围里，找"不超过统一进度、离它最近"的落点。
        只在一步就能追进容差之内、且落点后面已有足够长的缓冲时才跳：
        慢网上缓冲区常常还落在统一进度后面，这时硬跳只会在缓冲区末尾附近反复起跳、
@@ -906,11 +1023,11 @@ function syncToLive(allowPaused) {
     try {
       const b = media.buffered;
       for (let i = 0; i < b.length; i++) {
-        const cand = Math.min(loc.offset, b.end(i) - LIVE_JUMP_RUNWAY);
+        const cand = Math.min(loc.media, b.end(i) - LIVE_JUMP_RUNWAY);
         if (cand > b.start(i) && cand > media.currentTime + LIVE_JUMP_MIN_GAIN && (best === null || cand > best)) best = cand;
       }
     } catch (e) {}
-    if (best !== null && loc.offset - best <= LIVE_TOLERANCE) { try { media.currentTime = best; } catch (e) {} }
+    if (best !== null && (loc.media - best) / rateOf(queueIndex) <= LIVE_TOLERANCE) { try { media.currentTime = best; } catch (e) {} }
     return;
   }
   if (loc.idx > queueIndex) {
@@ -918,7 +1035,7 @@ function syncToLive(allowPaused) {
     if (behind > LIVE_HARD_RESYNC) {
       queueIndex = loc.idx;
       applyStripLayout();
-      swapToStandby().then(() => { try { media.pause(); } catch (e) {} playCurrentPart(loc.offset); loadStandbyNext(); });
+      swapToStandby().then(() => { try { media.pause(); } catch (e) {} playCurrentPart(loc.media); loadStandbyNext(); });
     }
   }
   /* 画面跑到时钟前面（设备时间被改等）：不处理 */
@@ -1050,6 +1167,7 @@ function advanceToNextPart() {
   media.muted = old.muted;
   media.volume = old.volume;
   setFrontEl(media);
+  applyRate(media, queueIndex);
   playerState.textContent = "播放中";
   ensurePlaying(media);
   loadStandbyNext();
@@ -1206,7 +1324,7 @@ window.addEventListener("pageshow", (e) => {
 /* ---------- 场次列表（动态渲染） ---------- */
 function renderSlots() {
   slotsEl.innerHTML = "";
-  for (const slot of SCHEDULE) {
+  for (const slot of VIEW) {
     const row = document.createElement("div");
     row.className = "slot";
     row.dataset.id = slot.id;
@@ -1224,20 +1342,79 @@ function renderSlots() {
   }
 }
 
+/* ---------- 播放版本切换键（播放器下面那一行）----------
+   默认 D 版，在这台设备上选过就记住。没在播：只更新页面（待机预载的片头跟着换）；
+   正在播：马上停掉当前这一套，按新版本从“现在该到的位置”接着播；新版这一场已经播完的就直接回到待机 */
+const verBar = document.getElementById("ver-switch");
+const verNow = document.getElementById("ver-now");
+function renderVersionBar() {
+  if (!verBar) return;
+  verBar.innerHTML = "";
+  for (const v of VERSIONS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ver-btn";
+    b.dataset.v = v.id;
+    b.textContent = v.name;
+    b.addEventListener("click", (e) => switchVersion(v.id, e));
+    verBar.appendChild(b);
+  }
+  updateVersionBar();
+}
+function updateVersionBar() {
+  if (!verBar) return;
+  for (const b of verBar.children) b.setAttribute("aria-pressed", b.dataset.v === curVersion ? "true" : "false");
+  if (verNow) {
+    verNow.textContent = "当前 ";
+    const b = document.createElement("b");
+    b.textContent = versionName(curVersion);
+    verNow.appendChild(b);
+  }
+}
+function switchVersion(v, ev) {
+  if (ev) ev.stopPropagation(); /* 别让页面“点屏幕开声音”那一层跟着触发 */
+  if (v === curVersion || !VERSIONS.some((x) => x.id === v)) return;
+  curVersion = v;
+  try { localStorage.setItem(VERSION_KEY, v); } catch (e) { /* 忽略 */ }
+  rebuildView();
+  updateVersionBar();
+  countVersionSwitch(); /* 人数：从原来那一版挪到这一版 */
+  if (playing && currentSlot) {
+    const id = currentSlot.id;
+    const elapsed = (Date.now() - sessionStartMs) / 1000;
+    const fresh = VIEW.find((s) => s.id === id);
+    if (fresh) {
+      if (liveMode && elapsed >= fresh.durationSec) {
+        finishSession(); /* 新版这一场已经播完了：回到待机 */
+        finishedToday.delete(finishKey(fresh)); /* 这不算真看完（是换了版才播完的）：切回原来那一版、这一场还在播，就照常接着放 */
+      } else {
+        currentSlot = fresh; /* 版式、速度、对进度都按新版这一套算 */
+        startVideoSession(fresh, { seek: liveMode ? elapsed : 0 });
+      }
+    }
+  } else {
+    /* 没在播：新版里这一场还在播（刚才是按另一版较短的时长算播完的、或者换版时才停的）就接着放 */
+    const live = liveSession();
+    if (live) { finishedToday.delete(finishKey(live.slot)); checkSchedule(); }
+    updateUI();
+  }
+  showToast(`已切到 ${versionName(v)}`, "info", 2000);
+}
+
 /* ---------- 界面刷新 ---------- */
 function nextSlotInfo() {
   const now = new Date();
   const t = now.getTime();
   let best = null;
-  for (const slot of SCHEDULE) {
+  for (const slot of VIEW) {
     if (isPlayed(slot) && !(playing && currentSlot === slot)) continue;
     const start = slotDate(slot).getTime();
     if (t < start && (!best || start < slotDate(best).getTime())) best = slot;
   }
   if (best) return { slot: best, date: now };
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  best = SCHEDULE[0];
-  for (const slot of SCHEDULE) {
+  best = VIEW[0];
+  for (const slot of VIEW) {
     if (slotDate(slot, tomorrow) < slotDate(best, tomorrow)) best = slot;
   }
   return { slot: best, date: tomorrow };
@@ -1251,7 +1428,7 @@ function updateUI() {
 
   /* 场次列表：三场都显示，每行标出状态；下一场那行高亮（正在播的时候，下一场就是排在后面的那一场） */
   const upcoming = nextSlotInfo().slot;
-  for (const slot of SCHEDULE) {
+  for (const slot of VIEW) {
     const row = slotsEl.querySelector(`.slot[data-id="${slot.id}"]`);
     if (!row) continue;
     const start = slotDate(slot).getTime();
@@ -1405,18 +1582,19 @@ document.addEventListener("fullscreenchange", updateFsUI);
 /* ---------- 启动 ---------- */
 function initApp() {
   renderSlots();
+  renderVersionBar();
   requestWakeLock();
   tick();
   setInterval(tick, 1000);
   /* 测试播放：?play=am|pm 从头播放预览（非同步模式） */
   const want = new URLSearchParams(location.search).get("play");
   if (want) {
-    const slot = SCHEDULE.find((s) => s.id === want);
+    const slot = VIEW.find((s) => s.id === want);
     if (slot) {
       showToast(`测试播放：${slot.name}`, "info", 2000);
       startPlay(slot, { test: true });
     } else {
-      showToast(`没有找到场次 "${want}"（可用：${SCHEDULE.map((s) => s.id).join(" / ")}）`, "error", 4000);
+      showToast(`没有找到场次 "${want}"（可用：${VIEW.map((s) => s.id).join(" / ")}）`, "error", 4000);
     }
   }
 }
@@ -1427,23 +1605,37 @@ fetch(new Request("config.json", { cache: "no-store" }))
     if (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length) {
       SCHEDULE = cfg.schedule;
       GRACE_MIN = typeof cfg.graceMin === "number" && cfg.graceMin > 0 ? cfg.graceMin : DEFAULT_GRACE_MIN;
+      readVersion(cfg);
+      rebuildView();
       initVideoBase(cfg);
-      if (window.JJQOffline) JJQOffline.init(cfg, offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
+      if (window.JJQOffline) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
     }
   })
   .catch(() => { /* 离线或缺失：使用默认 */ })
-  .finally(initApp);
+  .finally(() => {
+    if (!VIEW.length) { readVersion(null); rebuildView(); }
+    initApp();
+  });
 
-/* ---------- 分时段访问统计（Abacus 免费计数服务，实时显示） ---------- */
+/* ---------- 分时段访问统计（Abacus 免费计数服务，实时显示） ----------
+   每场三个键：总人数（进到这一场时段的设备各记一次）、切到 F 的次数、切回 D 的次数。
+   计数服务只会加、不会减，所以“挪”用次数相减来做：F 用户 = 切到 F − 切回 D，D 用户 = 总人数 − F 用户。
+   人人都先算在 D；一进来就选着 F 的设备，记总数的同时记一笔“切到 F”。
+   这样每人每场只算一次、算在他当前选的版本上，D + F 永远等于总人数。 */
 const COUNT_WINDOWS = [
-  { id: "am", label: "早课D", start: "05:00", end: "06:30" },
-  { id: "pf", label: "晚课F", start: "18:30", end: "20:00" },
-  { id: "pm", label: "晚课D", start: "20:00", end: "22:00" },
+  { id: "am", start: "05:00", end: "06:30" },
+  { id: "pf", start: "18:30", end: "20:00" },
+  { id: "pm", start: "20:00", end: "22:00" },
 ];
 const ABACUS = "https://abacus.jasoncameron.dev";
 const ABACUS_NS = "jjq-toolbox-shouyueliang";
 const counterEl = document.getElementById("visit-count");
-const lastCounts = {}; /* 各时段最近一次读到的到访人数：读不到时沿用它，不再显示成 0 */
+const lastCounts = {}; /* 各个键最近一次读到的数：读不到时沿用它，不显示成 0 */
+const BASE_VERSION = "D"; /* 人人都先算在这一版；另一版的用户 = 切过去 − 切回来 */
+let countEveryMs = 60000; /* 多久读一次：被限流就拉长，最长 5 分钟 */
+let countCleanRounds = 0; /* 连着顺当的轮数：够 3 轮才把间隔恢复成 1 分钟 */
+let counterLimited = false;
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 
 function countWindowAt(now) {
   const m = now.getHours() * 60 + now.getMinutes();
@@ -1454,69 +1646,126 @@ function countWindowAt(now) {
   }
   return null;
 }
-function counterKey(w, day) { return `${dayKey(day)}-${w.id}`; }
+function windowName(w) {
+  const s = VIEW.find((x) => x.id === w.id);
+  return s ? s.name : w.id;
+}
+/* 键名：<日期>-<场次> 是总人数；<日期>-<场次>-toF 是切到 F 的次数；<日期>-<场次>-toD 是切回 D 的次数 */
+function counterKey(w, day, to) { return `${dayKey(day)}-${w.id}${to ? "-to" + to : ""}`; }
+const OTHER_VERSIONS = () => VERSIONS.map((v) => v.id).filter((id) => id !== BASE_VERSION);
+
+/* 记一笔；没发出去（断网、被限流）过几秒再试，最多 3 次 */
+function counterHit(key, tries) {
+  fetch(`${ABACUS}/hit/${ABACUS_NS}/${key}`, { cache: "no-store", keepalive: true })
+    .then((r) => { if (!r.ok) throw new Error("http " + r.status); if (tries) setTimeout(refreshCounts, 1200); }) /* 重试才发出去的那一笔：发出去后把表刷新一下 */
+    .catch(() => { const n = tries || 0; if (n < 3) setTimeout(() => counterHit(key, n + 1), 5000 * (n + 1)); });
+}
+/* 读一个键：404 = 还没人记过（notYet）；429 = 被限流；读不到时 n 为 null */
+async function counterGet(key) {
+  try {
+    const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${key}`, { cache: "no-store" });
+    if (r.status === 429) counterLimited = true;
+    const notYet = !r.ok && r.status === 404;
+    const j = r.ok ? await r.json() : null;
+    return { n: j && typeof j.value === "number" ? j.value : null, notYet };
+  } catch (e) { return { n: null, notYet: false }; }
+}
 
 let lastCountTick = 0;
 function counterTick() {
-  /* 进入时段且本设备未计数 → +1 */
-  const w = countWindowAt(new Date());
+  const now = new Date();
+  const w = versionReady ? countWindowAt(now) : null; /* 版本还没定下来先不记（定下来后下一秒照常记） */
   if (w) {
-    const flag = "jjq_counted_" + counterKey(w, new Date());
+    /* 进到时段、本设备还没记过 → 总人数 +1；这时选的不是 D，再记一笔“切到这一版” */
+    const flag = "jjq_counted_" + counterKey(w, now);
     let counted = false;
     try { counted = localStorage.getItem(flag) === "1"; } catch (e) { /* 忽略 */ }
     if (!counted) {
       try { localStorage.setItem(flag, "1"); } catch (e) { /* 忽略 */ }
-      fetch(`${ABACUS}/hit/${ABACUS_NS}/${counterKey(w, new Date())}`).catch(() => {}).finally(refreshCounts);
+      counterHit(counterKey(w, now));
+      if (curVersion !== BASE_VERSION) counterHit(counterKey(w, now, curVersion));
+      setTimeout(refreshCounts, 1200);
     }
   }
-  /* 每 60 秒刷新显示 */
-  const nowMs = Date.now();
-  if (nowMs - lastCountTick > 60000) {
-    lastCountTick = nowMs;
+  if (Date.now() - lastCountTick > countEveryMs) {
+    lastCountTick = Date.now();
     refreshCounts();
   }
+}
+/* 切换版本时：正处在某一场的时段里，就记一笔“切到这一版” */
+function countVersionSwitch() {
+  const now = new Date();
+  const w = countWindowAt(now);
+  if (w) { counterHit(counterKey(w, now, curVersion)); setTimeout(refreshCounts, 1200); }
 }
 
 async function refreshCounts() {
   if (!counterEl) return;
   const day = new Date();
   const live = countWindowAt(day);
-  const reads = await Promise.all(COUNT_WINDOWS.map(async (w) => {
-    try {
-      const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${counterKey(w, day)}`, { cache: "no-store" });
-      /* 404 = 这个键还没有人记过（刚过零点、今天这一场还没人来）：显示“—”（还没开始），并且把记住的上次数字清掉，
-         免得之后再读不到时又冒出昨天的数；被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
-      const notYet = !r.ok && r.status === 404;
-      const j = r.ok ? await r.json() : null;
-      return { w, n: j && typeof j.value === "number" ? j.value : null, notYet };
-    } catch (e) { return { w, n: null }; }
-  }));
+  const others = OTHER_VERSIONS();
+  const keys = []; /* 每场：总人数、切到另一版的次数、切回 D 的次数 */
+  for (const w of COUNT_WINDOWS) {
+    keys.push({ w, to: "" });
+    for (const v of others) keys.push({ w, to: v });
+    keys.push({ w, to: BASE_VERSION });
+  }
+  counterLimited = false;
+  let anyFail = false;
+  const vals = {};
+  for (const item of keys) {
+    const key = counterKey(item.w, day, item.to);
+    const r = await counterGet(key);
+    vals[key] = r;
+    if (r.n == null && !r.notYet) anyFail = true;
+    await pause(120); /* 一个一个读、中间隔一点：9 个请求不扎堆，免得被计数服务限流 */
+  }
+  /* 被限流：间隔拉长一倍（最长 5 分钟）；之后连着 3 轮都顺当才恢复成 1 分钟 */
+  if (counterLimited) { countEveryMs = Math.min(300000, countEveryMs * 2); countCleanRounds = 0; }
+  else if (!anyFail && ++countCleanRounds >= 3 && countEveryMs !== 60000) countEveryMs = 60000;
+
+  const mk = (text, cls) => { const c = document.createElement("span"); if (cls) c.className = cls; c.textContent = text; return c; };
+  const num = (v) => { const b = document.createElement("b"); b.className = "cnt"; b.textContent = v; return b; };
+  /* 先更新记住的数字再返回：这次没读到就沿用上次的；这个键还没人记过（404）就把记住的清掉，当场生效 */
+  const upd = (key, r) => { if (r.n != null) lastCounts[key] = r.n; else if (r.notYet) lastCounts[key] = null; return lastCounts[key]; };
+
   counterEl.hidden = false;
   counterEl.textContent = "";
-  const lead = document.createElement("span");
-  lead.textContent = "今日到访：";
-  counterEl.appendChild(lead);
-  reads.forEach(({ w, n, notYet }, i) => {
-    if (i) counterEl.appendChild(document.createTextNode(" · "));
+  const head = document.createElement("div");
+  head.className = "u-row u-head";
+  head.appendChild(mk("工具使用", "u-name"));
+  head.appendChild(mk("人数", "u-c"));
+  head.appendChild(mk(`其中 ${BASE_VERSION} 用户`, "u-c"));
+  for (const v of others) head.appendChild(mk(`其中 ${v} 用户`, "u-c"));
+  counterEl.appendChild(head);
+  for (const w of COUNT_WINDOWS) {
+    const kTotal = counterKey(w, day);
+    const row = document.createElement("div");
+    row.className = "u-row";
     const isLive = live && live.id === w.id;
-    if (isLive) {
-      const dot = document.createElement("span");
-      dot.className = "live-dot";
-      counterEl.appendChild(dot);
+    const name = mk("", "u-name");
+    if (isLive) { row.classList.add("live-row"); const dot = document.createElement("span"); dot.className = "live-dot"; name.appendChild(dot); }
+    name.appendChild(document.createTextNode(windowName(w)));
+    row.appendChild(name);
+    const total = upd(kTotal, vals[kTotal]);
+    if (total == null) {
+      /* 这一场今天还没人来：整行“—” */
+      for (const v of others) lastCounts[counterKey(w, day, v)] = null;
+      lastCounts[counterKey(w, day, BASE_VERSION)] = null;
+      row.appendChild(num("—"));
+      for (let i = 0; i < others.length; i++) { row.appendChild(num("—")); row.appendChild(num("—")); }
+    } else {
+      row.appendChild(num(total));
+      for (const v of others) {
+        const toV = upd(counterKey(w, day, v), vals[counterKey(w, day, v)]) || 0;  /* 来了人、但还没人切过去：就是 0 */
+        const toBase = upd(counterKey(w, day, BASE_VERSION), vals[counterKey(w, day, BASE_VERSION)]) || 0;
+        const users = Math.max(0, Math.min(total, toV - toBase));
+        row.appendChild(num(total - users));
+        row.appendChild(num(users));
+      }
     }
-    const span = document.createElement("span");
-    span.textContent = `${w.label} `;
-    const num = document.createElement("b");
-    num.className = "cnt";
-    /* 先更新记住的数字，再显示：这次没读到就沿用上次的；今天这一场还没开始（404）就把记住的清掉、显示“—”，当场生效 */
-    if (n != null) lastCounts[w.id] = n;
-    else if (notYet) lastCounts[w.id] = null;
-    num.textContent = n == null ? (lastCounts[w.id] == null ? "—" : lastCounts[w.id]) : n;
-    span.appendChild(num);
-    span.appendChild(document.createTextNode(" 人"));
-    if (isLive) span.className = "live-num";
-    counterEl.appendChild(span);
-  });
+    counterEl.appendChild(row);
+  }
 }
 counterTick();
 

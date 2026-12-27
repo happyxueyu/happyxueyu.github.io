@@ -69,15 +69,24 @@
       <button id="fs-exit" hidden title="退出全屏">✕</button>
     </div>
 
+    <!-- 播放版本（D 版 / F 版）：看的人自己选，默认 D 版、在这台设备上选过就记住；两个按钮由 js/app.js 按 config.json 画 -->
+    <div id="ver-bar">
+      <span class="ver-label">播放版本</span>
+      <div id="ver-switch" role="group" aria-label="播放版本"></div>
+      <span id="ver-now"></span>
+    </div>
+
     <div class="slots" id="slots"><!-- 由 js/app.js 按 config.json 动态渲染 --></div>
 
     <!-- 一键添加到手机桌面（安卓支持一键；iOS/微信显示操作指引） -->
     <button id="install-btn" hidden>📲 添加至手机桌面</button>
 
-    <!-- 分时段到访统计（实时） -->
-    <div id="visit-count" class="hint" hidden></div>
-    <div class="hint muted" id="wake-hint"></div>
-    <div class="hint muted" id="offline-hint" hidden></div>
+    <!-- 工具使用（各场的总人数、其中 D 用户、F 用户；实时），由 js/app.js 画成三行 -->
+    <div id="visit-count" hidden></div>
+    <div class="hints">
+      <div class="hint muted" id="wake-hint"></div>
+      <div class="hint muted" id="offline-hint" hidden></div>
+    </div>
   </main>
 
   <!-- 刷新按钮 -->

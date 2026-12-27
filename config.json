@@ -1,11 +1,18 @@
 {
   "graceMin": 15,
-  "offline": { "enabled": true, "wifiOnly": false },
-  "videoBase": ["https://jjq-toolbox-video-1577125717.cos.ap-guangzhou.myqcloud.com/", ""],
+  "offline": {
+    "enabled": true,
+    "wifiOnly": false
+  },
+  "videoBase": [
+    "https://jjq-toolbox-video-1577125717.cos.ap-guangzhou.myqcloud.com/",
+    ""
+  ],
+  "defaultVersion": "D",
   "schedule": [
     {
       "id": "am",
-      "name": "早课D",
+      "name": "早课",
       "time": "05:30",
       "videos": [
         "test-media/am-i0b.mp4",
@@ -30,37 +37,100 @@
       ],
       "stripBg": "test-media/am-bg.jpg",
       "stripFrom": 1,
-      "stripTo": 6
+      "stripTo": 6,
+      "versions": {
+        "F": {
+          "videos": [
+            "test-media/pf-i0b.mp4",
+            "test-media/pf-s00b.mp4",
+            "test-media/pf-s01b.mp4",
+            "test-media/pf-s02b.mp4",
+            "test-media/pf-s03b.mp4",
+            "test-media/pf-s04b.mp4",
+            "test-media/pf-s05c.mp4",
+            "test-media/pf-e0b.mp4"
+          ],
+          "durationSec": 3576.22,
+          "partDurations": [
+            12.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            559.42,
+            4.8
+          ]
+        }
+      }
     },
     {
       "id": "pf",
-      "name": "晚课F",
+      "name": "晚课1",
       "time": "19:00",
       "videos": [
-        "test-media/pf-i0b.mp4",
-        "test-media/pf-s00b.mp4",
-        "test-media/pf-s01b.mp4",
-        "test-media/pf-s02b.mp4",
-        "test-media/pf-s03b.mp4",
-        "test-media/pf-s04b.mp4",
-        "test-media/pf-s05c.mp4",
-        "test-media/pf-e0b.mp4"
+        "test-media/am-i0b.mp4",
+        "test-media/am-s00b.mp4",
+        "test-media/am-s01b.mp4",
+        "test-media/am-s02b.mp4",
+        "test-media/am-s03b.mp4",
+        "test-media/am-s04b.mp4",
+        "test-media/am-s05b.mp4",
+        "test-media/am-e3b.mp4"
       ],
-      "durationSec": 3576.22,
       "partDurations": [
-        12.0,
-        600.0,
-        600.0,
-        600.0,
-        600.0,
-        600.0,
-        559.42,
-        4.8
-      ]
+        75.0,
+        601.25,
+        707.42,
+        604.25,
+        707.08,
+        603.42,
+        320.08,
+        119.86
+      ],
+      "rates": [
+        1,
+        1.05,
+        1.05,
+        1.05,
+        1.05,
+        1.05,
+        1.05,
+        1
+      ],
+      "stripBg": "test-media/am-bg.jpg",
+      "stripFrom": 1,
+      "stripTo": 6,
+      "durationSec": 3569.62,
+      "versions": {
+        "F": {
+          "videos": [
+            "test-media/pf-i0b.mp4",
+            "test-media/pf-s00b.mp4",
+            "test-media/pf-s01b.mp4",
+            "test-media/pf-s02b.mp4",
+            "test-media/pf-s03b.mp4",
+            "test-media/pf-s04b.mp4",
+            "test-media/pf-s05c.mp4",
+            "test-media/pf-e0b.mp4"
+          ],
+          "durationSec": 3576.22,
+          "partDurations": [
+            12.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            559.42,
+            4.8
+          ]
+        }
+      }
     },
     {
       "id": "pm",
-      "name": "晚课D",
+      "name": "晚课2",
       "time": "20:00",
       "videos": [
         "test-media/pm-i0b.mp4",
@@ -95,7 +165,44 @@
       ],
       "stripBg": "test-media/pm-bg.jpg",
       "stripFrom": 1,
-      "stripTo": 11
+      "stripTo": 11,
+      "versions": {
+        "F": {
+          "videos": [
+            "test-media/pf-i0b.mp4",
+            "test-media/pf-s00b.mp4",
+            "test-media/pf-s01b.mp4",
+            "test-media/pf-s02b.mp4",
+            "test-media/pf-s03b.mp4",
+            "test-media/pf-s04b.mp4",
+            "test-media/pf-s05c.mp4",
+            "test-media/pf-s00b.mp4",
+            "test-media/pf-s01b.mp4",
+            "test-media/pf-s02b.mp4",
+            "test-media/pf-s03b.mp4",
+            "test-media/pf-s04b.mp4",
+            "test-media/pf-s05c.mp4",
+            "test-media/pf-e0b.mp4"
+          ],
+          "partDurations": [
+            12.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            559.42,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            600.0,
+            559.42,
+            4.8
+          ],
+          "durationSec": 7135.64
+        }
+      }
     }
   ]
 }

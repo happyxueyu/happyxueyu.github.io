@@ -27,9 +27,9 @@
   const CLASSES = [["d", 3493833], ["c", 5631204], ["a", 10253625], ["b", 11604501]];
   /* 每天有哪几场：读 config.json 的，读不到时用默认 */
   const DEFAULT_SESSIONS = [
-    { id: "am", name: "早课D", time: "05:30", durationSec: 3738 },
-    { id: "pf", name: "晚课F", time: "19:00", durationSec: 3571 },
-    { id: "pm", name: "晚课D", time: "20:00", durationSec: 7353 },
+    { id: "am", name: "早课", time: "05:30", durationSec: 3738 },
+    { id: "pf", name: "晚课1", time: "19:00", durationSec: 3569.62 },
+    { id: "pm", name: "晚课2", time: "20:00", durationSec: 7353 },
   ];
   const allSessions = () => (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS);
   const sessions = () => allSessions().filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id }));
@@ -56,6 +56,7 @@
   const FULL_EVERY = 2;      /* 到访、今日事件：隔一轮读一遍（约 40 秒一次） */
   const SLOW_EVERY = 6;      /* 变化慢的项（今日用过各线路的设备、存好完整视频、预存受阻）：每 6 轮读一遍 */
   const FIRST_DAY = "2026-12-15"; /* 访问人数最早从这一天开始有记录 */
+  const FIRST_VER_DAY = "2026-12-27"; /* 播放页的“D 版 / F 版”切换从这一天开始有；之前的日子人人都是 D 用户 */
   const MAX_LIST = 3000;     /* 列表最多画这么多行（导出的表格里始终是全部） */
 
   /* ---------- 时间工具 ---------- */
@@ -223,6 +224,20 @@
   const pct = (x) => Math.round(x * 100) + "%";
   const fmtGB = (bytes) => (bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2) + " GB";
   const byId = (vals, list) => { const o = {}; list.forEach((s, i) => { o[s.id != null ? s.id : s[0]] = vals[i]; }); return o; };
+  /* 某一场的 [D 用户, F 用户]：人人都先算在 D，后来切到哪版就算哪版。计数服务只会加，所以用次数相减来“挪”：
+     F 用户 = 切到 F 的次数 − 切回 D 的次数（夹在 0 和总人数之间），D 用户 = 总人数 − F 用户。三项里有一项没读到就是 [null, null] */
+  const verSplit = (total, toF, toD) => {
+    if (total == null || toF == null || toD == null) return [null, null];
+    const f = Math.max(0, Math.min(total, toF - toD));
+    return [total - f, f];
+  };
+  const verKeys = (day, ses) => [...ses.map((x) => `${day}-${x.id}-toF`), ...ses.map((x) => `${day}-${x.id}-toD`)];
+  /* 六个数读出来的一组：没读到的不放进去（留着原来存的），六个都读到才算读全（verOk） */
+  const verPart = (v, ses) => {
+    const part = { toF: byId(v.slice(0, ses.length), ses), toD: byId(v.slice(ses.length), ses), verOk: v.every((x) => typeof x === "number") };
+    ["toF", "toD"].forEach((f) => { Object.keys(part[f]).forEach((k) => { if (part[f][k] == null) delete part[f][k]; }); });
+    return part;
+  };
   const status = (id, text) => { const n = $(id); if (n) n.textContent = text; };
   function h3(parent, text) { parent.appendChild(el("div", text, "h3")); }
   function note(parent, text) { parent.appendChild(el("div", text, "note")); }
@@ -356,20 +371,26 @@
     const cur5 = new Date(Math.floor(t.getTime() / 300000) * 300000); /* 当前 5 分钟格的起点 */
     const prev5 = new Date(cur5.getTime() - 5 * 60000);
     /* 第一批：正在看（6 项，每轮）；到访、事件（13 项，隔一轮） */
-    const [hb, visitsN, joinedN, endedN, eventsN] = await Promise.all([
+    const [hb, visitsN, joinedN, endedN, eventsN, toFN, toDN] = await Promise.all([
       total(getAll([1, 2, 3, 4, 5, 6].map((i) => hbKey(i * 60000)))),
       full ? getAll(ses.map((s) => `${d}-${s.id}`)) : keep.visits,
       full ? getAll(ses.map((s) => `j-${d}-${s.id}`)) : keep.joined,
       full ? getAll(ses.map((s) => `e-${d}-${s.id}`)) : keep.ended,
       full ? getAll(EVENTS.map(([k]) => `x-${d}-${k}`)) : keep.events,
+      full ? getAll(ses.map((s) => `${d}-${s.id}-toF`)) : keep.toF, /* 切到 F 版的次数 */
+      full ? getAll(ses.map((s) => `${d}-${s.id}-toD`)) : keep.toD, /* 切回 D 版的次数 */
     ]);
     const visits = full ? visitsN : keep.visits, joined = full ? joinedN : keep.joined, ended = full ? endedN : keep.ended, events = full ? eventsN : keep.events;
-    keep.visits = visits; keep.joined = joined; keep.ended = ended; keep.events = events;
+    const toF = full ? toFN : keep.toF, toD = full ? toDN : keep.toD;
+    keep.visits = visits; keep.joined = joined; keep.ended = ended; keep.events = events; keep.toF = toF; keep.toD = toD;
     $("now-watching").textContent = hb === null ? "—" : String(Math.max(0, Math.round(hb / 3)));
     const vbox = $("now-visits");
     vbox.textContent = "";
+    const vs = ses.map((_, i) => verSplit(visits[i], toF[i], toD[i]));
     table(vbox, ["今日", ...ses.map((s) => s.name + (sessionState(allSessions().find((x) => x.id === s.id), t) === "live" ? "（进行中）" : ""))], [
       ["打开过页面", ...visits.map(na)],
+      ["其中 D 用户", ...vs.map((x) => na(x[0]))],
+      ["其中 F 用户", ...vs.map((x) => na(x[1]))],
       ["加入播放（台）", ...joined.map(na)],
       ["播完（台）", ...ended.map(na)],
     ]);
@@ -400,9 +421,10 @@
     /* 今天这一份存进数据库（查询统计用） */
     await putDaily(d, {
       visits: byId(visits, ses), joined: byId(joined, ses), ended: byId(ended, ses),
+      toF: byId(toF, ses), toD: byId(toD, ses),
       events: byId(events, EVENTS), srcDay: byId(keep.srcDay, SOURCES),
       storedAll: keep.storedAll, blocked: byId(keep.blocked, BLOCKED),
-      final: false, empty: !sum(visits) && !sum(joined) && !sum(ended) && [...visits, ...joined, ...ended].every((v) => typeof v === "number"),
+      final: false, verOk: false, empty: !sum(visits) && !sum(joined) && !sum(ended) && [...visits, ...joined, ...ended].every((v) => typeof v === "number"),
     });
     if (apiKey) renderSavedLine(); /* 今天这份刚存好："已保存"那一行马上更新（数里就多了今天） */
   }
@@ -584,10 +606,10 @@
   /* 存（或更新）某一天的访问人数；这次没读到的项保留上次的 */
   async function putDaily(day, part) {
     const old = dailyRecs.get(day) || {};
-    const rec = { day, at: Date.now(), visits: {}, joined: {}, ended: {}, events: {}, srcDay: {}, blocked: {}, storedAll: null, pageOpens: null, final: false, empty: false };
-    ["visits", "joined", "ended", "events", "srcDay", "blocked"].forEach((f) => { rec[f] = Object.assign({}, old[f] || {}, part[f] || {}); });
+    const rec = { day, at: Date.now(), visits: {}, joined: {}, ended: {}, toF: {}, toD: {}, events: {}, srcDay: {}, blocked: {}, storedAll: null, pageOpens: null, final: false, empty: false, verOk: false };
+    ["visits", "joined", "ended", "toF", "toD", "events", "srcDay", "blocked"].forEach((f) => { rec[f] = Object.assign({}, old[f] || {}, part[f] || {}); });
     ["storedAll", "pageOpens"].forEach((f) => { if (part[f] != null) rec[f] = part[f]; else if (old[f] != null) rec[f] = old[f]; });
-    ["final", "empty"].forEach((f) => { rec[f] = part[f] != null ? !!part[f] : !!old[f]; });
+    ["final", "empty", "verOk"].forEach((f) => { rec[f] = part[f] != null ? !!part[f] : !!old[f]; });
     rec.at = Date.now();
     dailyRecs.set(day, rec);
     await store.put(Object.assign({ k: "v:" + day }, rec));
@@ -613,9 +635,11 @@
     let n = 0;
     for (const r of Array.isArray(list) ? list : []) {
       if (!r || typeof r.day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(r.day)) continue;
-      const rec = { k: "v:" + r.day, day: r.day, at: Date.now(), visits: numMap(r.visits), joined: numMap(r.joined), ended: numMap(r.ended), events: numMap(r.events), srcDay: numMap(r.srcDay), blocked: numMap(r.blocked),
-        storedAll: typeof r.storedAll === "number" ? r.storedAll : null, pageOpens: typeof r.pageOpens === "number" ? r.pageOpens : null, final: !!r.final, empty: !!r.empty };
       const old = dailyRecs.get(r.day);
+      const rec = { k: "v:" + r.day, day: r.day, at: Date.now(), visits: numMap(r.visits), joined: numMap(r.joined), ended: numMap(r.ended), events: numMap(r.events), srcDay: numMap(r.srcDay), blocked: numMap(r.blocked),
+        /* 其中 D / F 用户云端程序不存：留着本机原来那两项 */
+        toF: Object.assign({}, (old && old.toF) || {}, numMap(r.toF)), toD: Object.assign({}, (old && old.toD) || {}, numMap(r.toD)), verOk: !!(old && old.verOk),
+        storedAll: typeof r.storedAll === "number" ? r.storedAll : null, pageOpens: typeof r.pageOpens === "number" ? r.pageOpens : null, final: !!r.final, empty: !!r.empty };
       if (!betterRec(rec, old)) continue;
       dailyRecs.set(r.day, rec);
       await store.put(rec);
@@ -685,6 +709,8 @@
           if (settled(day)) continue; /* 存好（或确认过没数据）的日子不再读 */
           const keys = [
             ...ses.map((s) => `${day}-${s.id}`),        /* 到访 */
+            ...ses.map((s) => `${day}-${s.id}-toF`),    /* 其中切到 F 版的次数 */
+            ...ses.map((s) => `${day}-${s.id}-toD`),    /* 切回 D 版的次数 */
             ...ses.map((s) => `j-${day}-${s.id}`),      /* 加入播放 */
             ...ses.map((s) => `e-${day}-${s.id}`),      /* 播完 */
             ...EVENTS.map(([k]) => `x-${day}-${k}`),
@@ -696,14 +722,15 @@
           const v = await getAll(keys, true);
           const part = {
             visits: byId(v.slice(0, n), ses),
-            joined: byId(v.slice(n, 2 * n), ses),
-            ended: byId(v.slice(2 * n, 3 * n), ses),
-            events: byId(v.slice(3 * n, 3 * n + EVENTS.length), EVENTS),
-            srcDay: byId(v.slice(3 * n + EVENTS.length, 3 * n + EVENTS.length + SOURCES.length), SOURCES),
-            storedAll: v[3 * n + EVENTS.length + SOURCES.length],
-            blocked: byId(v.slice(3 * n + EVENTS.length + SOURCES.length + 1, 3 * n + EVENTS.length + SOURCES.length + 1 + BLOCKED.length), BLOCKED),
+            joined: byId(v.slice(3 * n, 4 * n), ses),
+            ended: byId(v.slice(4 * n, 5 * n), ses),
+            events: byId(v.slice(5 * n, 5 * n + EVENTS.length), EVENTS),
+            srcDay: byId(v.slice(5 * n + EVENTS.length, 5 * n + EVENTS.length + SOURCES.length), SOURCES),
+            storedAll: v[5 * n + EVENTS.length + SOURCES.length],
+            blocked: byId(v.slice(5 * n + EVENTS.length + SOURCES.length + 1, 5 * n + EVENTS.length + SOURCES.length + 1 + BLOCKED.length), BLOCKED),
             pageOpens: v[keys.length - 1],
           };
+          Object.assign(part, verPart(v.slice(n, 3 * n), ses));
           part.complete = complete(part);
           part.empty = part.complete && coreZero(part);
           part.final = part.complete;
@@ -712,6 +739,16 @@
           if (!rec || JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
           await sleep(60);
         }
+      }
+      /* 其中 D / F 用户的两个键云端程序不读：从有版本切换这一天起、已经存定（或有数据）而这两项还没读全的日子，在本机补读一遍 */
+      const verDays = eachDay(FIRST_VER_DAY, yesterday).filter((day) => { const r = dailyRecs.get(day); return r && !r.empty && !r.verOk; }).reverse().slice(0, 3);
+      for (const day of verDays) {
+        const ses = sessions();
+        const v = await getAll(verKeys(day, ses), true);
+        const rec = dailyRecs.get(day);
+        const rec2 = await putDaily(day, verPart(v, ses));
+        if (JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
+        await sleep(60);
       }
       lastSync = Date.now();
     } finally {
@@ -1004,8 +1041,18 @@
   function queryDaily(days, stats, list) {
     const all = sessions();
     const ses = q.ses ? all.filter((s) => s.id === q.ses) : all;
-    const rows = days.map((d) => dailyRecs.get(d)).filter((r) => r && !r.empty).map((r) => ({ day: r.day, v: r.visits || {}, j: r.joined || {}, e: r.ended || {} }));
+    const rows = days.map((d) => dailyRecs.get(d)).filter((r) => r && !r.empty).map((r) => ({ day: r.day, v: r.visits || {}, j: r.joined || {}, e: r.ended || {}, f: r.toF || {}, d: r.toD || {} }));
     const add = (f) => rows.reduce((a, r) => a + ses.reduce((b, s) => b + or0(f(r)[s.id]), 0), 0);
+    /* 某场在一段时间里的 [D 用户, F 用户]：这天在有版本切换之前 = 人人都是 D；之后的日子两项没读全就是 null（不拿一部分冒充全部） */
+    const verSum = (sid) => {
+      let d = 0, f = 0;
+      for (const r of rows) {
+        const x = r.day < FIRST_VER_DAY ? [or0(r.v[sid]), 0] : verSplit(num(r.v[sid]), num(r.f[sid]), num(r.d[sid]));
+        if (!x || x[0] == null) return null;
+        d += x[0]; f += x[1];
+      }
+      return [d, f];
+    };
     const tv = add((r) => r.v), tj = add((r) => r.j), te = add((r) => r.e);
     let maxDay = null, maxV = -1;
     rows.forEach((r) => { const n = ses.reduce((b, s) => b + or0(r.v[s.id]), 0); if (n > maxV) { maxV = n; maxDay = r.day; } });
@@ -1021,9 +1068,11 @@
       h3(stats, "按场次");
       const t = all.map((s) => {
         const v = rows.reduce((a, r) => a + or0(r.v[s.id]), 0), j = rows.reduce((a, r) => a + or0(r.j[s.id]), 0), e = rows.reduce((a, r) => a + or0(r.e[s.id]), 0);
-        return [s.name, fmtInt(v), fmtInt(j), fmtInt(e), j ? pct(e / j) : "—"];
+        const x = verSum(s.id);
+        return [s.name, fmtInt(v), x ? fmtInt(x[0]) : "—", x ? fmtInt(x[1]) : "—", fmtInt(j), fmtInt(e), j ? pct(e / j) : "—"];
       });
-      table(stats, ["场次", "到访", "加入播放", "播完", "播完率"], t.concat([["合计", fmtInt(tv), fmtInt(tj), fmtInt(te), tj ? pct(te / tj) : "—"]]));
+      const td = all.reduce((a, s) => { const x = verSum(s.id); return x == null ? null : a + x[0]; }, 0), tf = all.reduce((a, s) => { const x = verSum(s.id); return x == null ? null : a + x[1]; }, 0);
+      table(stats, ["场次", "到访", "其中 D 用户", "其中 F 用户", "加入播放", "播完", "播完率"], t.concat([["合计", fmtInt(tv), td == null ? "—" : fmtInt(td), tf == null ? "—" : fmtInt(tf), fmtInt(tj), fmtInt(te), tj ? pct(te / tj) : "—"]]));
     }
     const cols = [
       { t: "日期", raw: (r) => r.day, cell: (r) => r.day },
