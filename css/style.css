@@ -176,43 +176,17 @@ a:hover { text-decoration: underline; }
   #sb-countdown { font-size: clamp(11px, 3.4vw, 14px); }
 }
 
-/* ---------- 播放器外观栏（纯展示） ---------- */
+/* ---------- 播放器右下角：只留全屏按钮（进度条、时间那一套压在字幕上，不显示） ---------- */
 #vbar {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  right: 12px;
+  bottom: 8px;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 22px 12px 8px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
   opacity: 0;
   transition: opacity 0.3s;
   pointer-events: none; /* 外观展示，不可操作 */
 }
 #player-wrap.playing #vbar { opacity: 1; }
-
-#vbar svg { width: 18px; height: 18px; color: #fff; flex: none; }
-#vb-track {
-  flex: 1;
-  height: 4px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.25);
-  overflow: hidden;
-}
-#vb-fill {
-  height: 100%;
-  width: 0;
-  background: var(--accent-grad);
-}
-#vb-time {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.92);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* ---------- 场景图层（音频+图片模式；默认隐藏） ---------- */
 #bg-scene, #bg-b {
@@ -290,12 +264,12 @@ a:hover { text-decoration: underline; }
   position: absolute;
   top: 10px;
   right: 10px;
-  font-size: 12px;
+  font-size: 10px; /* 小字：不挡画面顶上的字 */
   color: var(--text);
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  padding: 3px 12px;
+  padding: 2px 9px;
   backdrop-filter: blur(4px);
 }
 #player-state.playing {
@@ -510,7 +484,7 @@ a:hover { text-decoration: underline; }
   flex: none;
   width: 30px;
   height: 30px;
-  display: inline-grid;
+  display: grid; /* 块级摆法：行内摆法会在按钮底下多留一条一像素多的空 */
   place-items: center;
   background: transparent;
   border: none;
@@ -520,7 +494,7 @@ a:hover { text-decoration: underline; }
   border-radius: 6px;
 }
 #fs-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.15); }
-#fs-btn svg { width: 18px; height: 18px; }
+#fs-btn svg { width: 18px; height: 18px; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); } /* 没有底色垫着：描个暗边，亮画面上也看得清 */
 
 /* 横屏全屏状态：铺满屏幕 */
 #player-wrap:fullscreen {

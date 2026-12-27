@@ -39,12 +39,8 @@
       <div id="glow" hidden></div>
       <audio id="audio" preload="auto"></audio>
 
-      <!-- 播放器外观栏：进度纯展示；全屏按钮可点 -->
+      <!-- 播放器右下角：只留全屏按钮（进度条、时间那一套压在字幕上，不显示） -->
       <div id="vbar">
-        <svg id="vb-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-        <svg id="vb-pause" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
-        <div id="vb-track"><div id="vb-fill"></div></div>
-        <span id="vb-time">0:00 / 0:00</span>
         <button id="fs-btn" title="横屏全屏 / 退出全屏">
           <svg id="fs-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
           <svg id="fs-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg>

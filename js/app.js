@@ -54,10 +54,6 @@ const sbCountdown = document.getElementById("sb-countdown");
 const slotsEl = document.getElementById("slots");
 const unmuteBtn = document.getElementById("unmute-btn");
 const wakeHint = document.getElementById("wake-hint");
-const vbPlay = document.getElementById("vb-play");
-const vbPause = document.getElementById("vb-pause");
-const vbFill = document.getElementById("vb-fill");
-const vbTime = document.getElementById("vb-time");
 const bufferingEl = document.getElementById("buffering");
 const stripBgEl = document.getElementById("strip-bg");
 const stripFreezeCv = document.getElementById("strip-freeze");
@@ -744,7 +740,7 @@ function handoverToStandby() {
   setFrontEl(media);
   queueIndex += 1;
   noteSegmentSrc(); /* 预滚交接：新段可能不等出画面事件，这里补记 */
-  playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
+  playerState.textContent = "播放中"; /* 只写“播放中”，不带第几段：牌子小，不挡画面顶上的字 */
   applyStripLayout();
   loadStandbyNext();
 }
@@ -814,7 +810,7 @@ async function swapToStandby() {
 
 async function playCurrentPart(startAt = 0) {
   awaitFrame = true; /* 新片源：出画面之前看门狗只看数据到不到 */
-  playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
+  playerState.textContent = "播放中";
   const rel = queue[queueIndex];
   /* 这台手机存过视频：先等预下载模块确认完本机副本（最多几秒），开播后才打开页面的人片头也能直接用本机副本；
      没存过的全新访客不等，照旧立刻在线播放 */
@@ -931,13 +927,9 @@ setInterval(() => syncToLive(false), 2000);
 
 /* ---------- 共用媒体事件（video 与 audio 都挂载） ---------- */
 function onMediaEvent(el) {
-  el.addEventListener("play", () => { if (media === el) updateVbarIcon(true); });
-  el.addEventListener("pause", () => { if (media === el) updateVbarIcon(false); });
   el.addEventListener("timeupdate", () => {
     if (media !== el || !isFinite(el.duration) || !el.duration) return;
     setBuffering(false); /* 保险丝：播放真正走动时必定隐藏加载提示 */
-    vbFill.style.width = `${(el.currentTime / el.duration) * 100}%`;
-    vbTime.textContent = `${fmtShort(el.currentTime)} / ${fmtShort(el.duration)}`;
     if (currentSlot && currentSlot.audio && media === el) {
       syncBgToTime(el.currentTime);
       syncSceneToTime(el.currentTime);
@@ -949,9 +941,6 @@ function onMediaEvent(el) {
       loadStandbyNext();
       maybePreroll(); /* 临近段尾时进入预滚监视 */
     }
-  });
-  el.addEventListener("loadedmetadata", () => {
-    if (media === el) vbTime.textContent = `0:00 / ${fmtShort(el.duration)}`;
   });
   el.addEventListener("ended", () => {
     if (media !== el || !playing) return;
@@ -1061,7 +1050,7 @@ function advanceToNextPart() {
   media.muted = old.muted;
   media.volume = old.volume;
   setFrontEl(media);
-  playerState.textContent = queue.length > 1 ? `播放中 ${queueIndex + 1}/${queue.length}` : "播放中";
+  playerState.textContent = "播放中";
   ensurePlaying(media);
   loadStandbyNext();
 }
@@ -1109,18 +1098,6 @@ function finishSession() {
 /* 禁止手动控制入口 */
 video.addEventListener("contextmenu", (e) => e.preventDefault());
 video2.addEventListener("contextmenu", (e) => e.preventDefault());
-
-/* ---------- 播放器外观栏 ---------- */
-function fmtShort(s) {
-  if (!isFinite(s) || s < 0) return "0:00";
-  s = Math.floor(s);
-  const m = Math.floor(s / 60), sec = s % 60;
-  return `${m}:${String(sec).padStart(2, "0")}`;
-}
-function updateVbarIcon(isPlaying) {
-  vbPlay.style.display = isPlaying ? "none" : "";
-  vbPause.style.display = isPlaying ? "" : "none";
-}
 
 function setBuffering(on) {
   if (playing) bufferingEl.hidden = !on;
