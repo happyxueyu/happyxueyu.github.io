@@ -1180,12 +1180,12 @@ function finishSession() {
   clearInterval(prerollWatchTimer);
   standbyArmedIdx = -1;
   clearStripFreeze();
-  applyStripLayout();
   if (currentSlot) finishedToday.add(finishKey(currentSlot));
   if (currentSlot && window.JJQReport && (Date.now() - sessionStartMs) / 1000 >= sessionDurationSec(currentSlot) - 5) JJQReport.finished(currentSlot.id);
   playing = false;
   liveMode = false;
   currentSlot = null;
+  applyStripLayout(); /* 要在记下“已结束”以后再做：这一步才会把条带的静止图收走（不然它会压在待机画面上） */
   currentSceneKey = "";
   media.pause();
   video2.pause();
@@ -1376,9 +1376,9 @@ function switchVersion(v, ev) {
   if (v === curVersion || !VERSIONS.some((x) => x.id === v)) return;
   curVersion = v;
   try { localStorage.setItem(VERSION_KEY, v); } catch (e) { /* 忽略 */ }
+  countVersionSwitch(); /* 人数：从原来那一版挪到这一版（先记、页面上先变，再去换片源） */
   rebuildView();
   updateVersionBar();
-  countVersionSwitch(); /* 人数：从原来那一版挪到这一版 */
   if (playing && currentSlot) {
     const id = currentSlot.id;
     const elapsed = (Date.now() - sessionStartMs) / 1000;
@@ -1631,10 +1631,18 @@ const ABACUS = "https://abacus.jasoncameron.dev";
 const ABACUS_NS = "jjq-toolbox-shouyueliang";
 const counterEl = document.getElementById("visit-count");
 const lastCounts = {}; /* 各个键最近一次读到的数：读不到时沿用它，不显示成 0 */
+const pendingHits = {}; /* 已经先加在页面上、计数服务那边还没对上的笔数（按键） */
 const BASE_VERSION = "D"; /* 人人都先算在这一版；另一版的用户 = 切过去 − 切回来 */
 let countEveryMs = 60000; /* 多久读一次：被限流就拉长，最长 5 分钟 */
 let countCleanRounds = 0; /* 连着顺当的轮数：够 3 轮才把间隔恢复成 1 分钟 */
 let counterLimited = false;
+let limitedUntil = 0;    /* 计数服务刚拒过（请求太多）：它说的可以再试的时刻 */
+let limitRetryTimer = 0; /* 到点再读一次的定时器 */
+let limitRetryKeys = []; /* 被拒的那一轮还没读到的键：到点接着读这些 */
+let refreshBusy = false; /* 正在读取 */
+let refreshQueued = [];  /* 读取期间又来了请求：读完再把这几个键补读一次 */
+let countDay = "";       /* 表上现在是哪一天的数（过了零点先当场变回“—”） */
+const FULL_EVERY_MS = 300000; /* 三场的数全部重读一遍：至少隔这么久（平时只读正在播的那一场） */
 const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 
 function countWindowAt(now) {
@@ -1653,27 +1661,157 @@ function windowName(w) {
 /* 键名：<日期>-<场次> 是总人数；<日期>-<场次>-toF 是切到 F 的次数；<日期>-<场次>-toD 是切回 D 的次数 */
 function counterKey(w, day, to) { return `${dayKey(day)}-${w.id}${to ? "-to" + to : ""}`; }
 const OTHER_VERSIONS = () => VERSIONS.map((v) => v.id).filter((id) => id !== BASE_VERSION);
+/* 某一场的几个键：总人数、切到另一版的次数、切回 D 的次数 */
+function counterKeysOf(w, day, switchesOnly) {
+  const keys = switchesOnly ? [] : [counterKey(w, day)];
+  for (const v of OTHER_VERSIONS()) keys.push(counterKey(w, day, v));
+  keys.push(counterKey(w, day, BASE_VERSION));
+  return keys;
+}
+/* 页面上的一个数 = 服务那边最近读到的 + 还没对上的那几笔 */
+function countValue(key) { return (lastCounts[key] || 0) + (pendingHits[key] || 0); }
+/* 要读哪些键：full = 三场都读（9 个）；live = 正在播的那一场（3 个）；switch = 这一场切换的次数（2 个）；也可以直接给一张键的清单 */
+function planKeys(scope) {
+  if (Array.isArray(scope)) return scope;
+  const day = new Date();
+  const live = countWindowAt(day);
+  if (scope === "full") {
+    const keys = [];
+    for (const w of COUNT_WINDOWS) for (const k of counterKeysOf(w, day, false)) keys.push(k);
+    return keys;
+  }
+  return live ? counterKeysOf(live, day, scope === "switch") : [];
+}
+function unionKeys(a, b) {
+  const out = a.slice();
+  for (const k of b) if (out.indexOf(k) < 0) out.push(k);
+  return out;
+}
 
-/* 记一笔；没发出去（断网、被限流）过几秒再试，最多 3 次 */
+/* 记一笔：页面上的数当场先加（bumpCount）；没发出去（断网、被限流）过几秒再试，最多 3 次，都不行就把页面上那一笔退回去 */
 function counterHit(key, tries) {
   fetch(`${ABACUS}/hit/${ABACUS_NS}/${key}`, { cache: "no-store", keepalive: true })
-    .then((r) => { if (!r.ok) throw new Error("http " + r.status); if (tries) setTimeout(refreshCounts, 1200); }) /* 重试才发出去的那一笔：发出去后把表刷新一下 */
-    .catch(() => { const n = tries || 0; if (n < 3) setTimeout(() => counterHit(key, n + 1), 5000 * (n + 1)); });
+    .then((r) => { if (!r.ok) throw new Error("http " + r.status); if (tries) setTimeout(() => refreshCounts("live"), 1200); }) /* 重试才发出去的那一笔：发出去后把这一场的数核对一下 */
+    .catch(() => {
+      const n = tries || 0;
+      if (n < 3) setTimeout(() => counterHit(key, n + 1), 5000 * (n + 1));
+      else { pendingHits[key] = 0; renderCounts(); }
+    });
 }
-/* 读一个键：404 = 还没人记过（notYet）；429 = 被限流；读不到时 n 为 null */
+/* 读一个键：404 = 还没人记过（notYet）；429 = 被限流（limited）；读不到时 n 为 null */
 async function counterGet(key) {
   try {
     const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${key}`, { cache: "no-store" });
-    if (r.status === 429) counterLimited = true;
+    if (r.status === 429) {
+      counterLimited = true;
+      let sec = 10;
+      try { const m = /Try again in ([\d.]+)/.exec(await r.text()); if (m) sec = parseFloat(m[1]); } catch (e) { /* 用默认的等待时间 */ }
+      limitedUntil = Date.now() + (Math.min(30, Math.max(1, sec || 10)) + 0.5) * 1000;
+      return { n: null, notYet: false, limited: true };
+    }
     const notYet = !r.ok && r.status === 404;
     const j = r.ok ? await r.json() : null;
-    return { n: j && typeof j.value === "number" ? j.value : null, notYet };
-  } catch (e) { return { n: null, notYet: false }; }
+    return { n: j && typeof j.value === "number" ? j.value : null, notYet, limited: false };
+  } catch (e) { return { n: null, notYet: false, limited: false }; }
+}
+/* 刚记了一笔：页面上的数当场先加一 */
+function bumpCount(key, n) {
+  pendingHits[key] = (pendingHits[key] || 0) + n;
+  renderCounts();
+}
+
+/* 读一遍（scope 见 planKeys）。正在读的时候又来了请求：读完再补一次，不叠着读。
+   服务刚拒过：到它说的时刻再读，接着读没读到的键 */
+async function refreshCounts(scope) {
+  if (!counterEl) return;
+  const keys = planKeys(scope || "full");
+  if (!keys.length) return;
+  if (Date.now() < limitedUntil) { limitRetryKeys = unionKeys(limitRetryKeys, keys); scheduleLimitRetry(); return; }
+  if (refreshBusy) { refreshQueued = unionKeys(refreshQueued, keys); return; }
+  refreshBusy = true;
+  try {
+    counterLimited = false;
+    let anyFail = false;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const r = await counterGet(key);
+      if (r.n != null) {
+        /* 服务那边已经把先加在页面上的那几笔算进去了：那几笔就算对上了 */
+        if (pendingHits[key] && r.n >= (lastCounts[key] || 0) + pendingHits[key]) pendingHits[key] = 0;
+        lastCounts[key] = r.n;             /* 读到了：记住 */
+      } else if (r.notYet) lastCounts[key] = null; /* 这个键还没人记过：当场变回“—” */
+      else if (!r.limited) anyFail = true; /* 读不到：沿用记住的数 */
+      if (r.limited) { limitRetryKeys = unionKeys(limitRetryKeys, keys.slice(i)); break; } /* 被拒了：从这个键起留着到点再读 */
+      await pause(150); /* 一个一个读、中间隔一点，免得被计数服务限流 */
+    }
+    /* 被限流：到服务说的时刻再读一次；间隔也拉长一倍（最长 5 分钟），之后连着 3 轮都顺当才恢复成 1 分钟 */
+    if (counterLimited) { countEveryMs = Math.min(300000, countEveryMs * 2); countCleanRounds = 0; scheduleLimitRetry(); }
+    else if (!anyFail && ++countCleanRounds >= 3 && countEveryMs !== 60000) countEveryMs = 60000;
+    renderCounts();
+  } finally {
+    refreshBusy = false;
+    if (refreshQueued && !counterLimited) { const q = refreshQueued; refreshQueued = []; refreshCounts(q); }
+  }
+}
+function scheduleLimitRetry() {
+  if (limitRetryTimer) return;
+  limitRetryTimer = setTimeout(() => {
+    limitRetryTimer = 0;
+    const k = limitRetryKeys;
+    limitRetryKeys = [];
+    refreshCounts(k);
+  }, Math.max(500, limitedUntil - Date.now() + 500) + Math.random() * 2000); /* 多错开 0 ~ 2 秒：同一个网络下的几台手机别挤在同一刻再读 */
+}
+
+/* 按记住的数把三行画出来（不读）：每场一行“早课：12人，其中D用户10人，F用户2人”。
+   三行是同一张格子（css 里 #visit-count 是 grid、每行 display: contents），各段文字、各个数上下对齐 */
+function renderCounts() {
+  if (!counterEl) return;
+  const day = new Date();
+  countDay = dayKey(day);
+  const live = countWindowAt(day);
+  const mk = (text, cls) => { const c = document.createElement("span"); if (cls) c.className = cls; c.textContent = text; return c; };
+  const num = (v) => { const b = document.createElement("b"); b.className = "cnt"; b.textContent = v; return b; };
+  counterEl.hidden = false;
+  counterEl.textContent = "";
+  for (const w of COUNT_WINDOWS) {
+    const row = document.createElement("div");
+    row.className = "u-row";
+    const name = mk("", "u-name");
+    if (live && live.id === w.id) { row.classList.add("live-row"); const dot = document.createElement("span"); dot.className = "live-dot"; name.appendChild(dot); }
+    name.appendChild(document.createTextNode(windowName(w) + "："));
+    row.appendChild(name);
+    const kTotal = counterKey(w, day);
+    if (lastCounts[kTotal] == null && !(pendingHits[kTotal] > 0)) {
+      row.appendChild(num("—")); /* 这一场今天还没人来 */
+    } else {
+      const total = countValue(kTotal);
+      const toBase = countValue(counterKey(w, day, BASE_VERSION));
+      const users = {};
+      let sum = 0;
+      for (const v of OTHER_VERSIONS()) {
+        const u = Math.max(0, Math.min(total, countValue(counterKey(w, day, v)) - toBase)); /* 来了人、但还没人切过去：就是 0 */
+        users[v] = u;
+        sum += u;
+      }
+      users[BASE_VERSION] = Math.max(0, total - sum);
+      row.appendChild(num(total));
+      [BASE_VERSION].concat(OTHER_VERSIONS()).forEach((v, i) => {
+        row.appendChild(mk(i ? `人，${v}用户` : `人，其中${v}用户`));
+        row.appendChild(num(users[v]));
+      });
+      row.appendChild(mk("人"));
+    }
+    counterEl.appendChild(row);
+  }
 }
 
 let lastCountTick = 0;
+let lastFullTick = 0;
 function counterTick() {
   const now = new Date();
+  const day = dayKey(now);
+  if (countDay && day !== countDay) { countDay = day; lastCountTick = 0; renderCounts(); } /* 过了零点：表先当场变回“—”，下面的读取用新一天的键 */
   const w = versionReady ? countWindowAt(now) : null; /* 版本还没定下来先不记（定下来后下一秒照常记） */
   if (w) {
     /* 进到时段、本设备还没记过 → 总人数 +1；这时选的不是 D，再记一笔“切到这一版” */
@@ -1682,90 +1820,32 @@ function counterTick() {
     try { counted = localStorage.getItem(flag) === "1"; } catch (e) { /* 忽略 */ }
     if (!counted) {
       try { localStorage.setItem(flag, "1"); } catch (e) { /* 忽略 */ }
-      counterHit(counterKey(w, now));
-      if (curVersion !== BASE_VERSION) counterHit(counterKey(w, now, curVersion));
-      setTimeout(refreshCounts, 1200);
+      const keys = []; /* 过一会儿读回来核对的键：只有刚记的这几个 */
+      const kTotal = counterKey(w, now);
+      counterHit(kTotal);
+      bumpCount(kTotal, 1);
+      keys.push(kTotal);
+      if (curVersion !== BASE_VERSION) { const k = counterKey(w, now, curVersion); counterHit(k); bumpCount(k, 1); keys.push(k); }
+      setTimeout(() => refreshCounts(keys), 1500);
     }
   }
   if (Date.now() - lastCountTick > countEveryMs) {
+    /* 正在播的时段：每分钟只读这一场的 3 个数，三场的数每 5 分钟全部读一遍；没在播的时段数字不会变，每 5 分钟读一遍 */
     lastCountTick = Date.now();
-    refreshCounts();
+    const full = !w || Date.now() - lastFullTick >= FULL_EVERY_MS;
+    if (full) lastFullTick = Date.now();
+    refreshCounts(full ? "full" : "live");
   }
 }
-/* 切换版本时：正处在某一场的时段里，就记一笔“切到这一版” */
+/* 切换版本时：正处在某一场的时段里，就记一笔“切到这一版”；页面上的数当场挪过去，1.5 秒后把这一场切换的两个数读回来核对 */
 function countVersionSwitch() {
   const now = new Date();
   const w = countWindowAt(now);
-  if (w) { counterHit(counterKey(w, now, curVersion)); setTimeout(refreshCounts, 1200); }
-}
-
-async function refreshCounts() {
-  if (!counterEl) return;
-  const day = new Date();
-  const live = countWindowAt(day);
-  const others = OTHER_VERSIONS();
-  const keys = []; /* 每场：总人数、切到另一版的次数、切回 D 的次数 */
-  for (const w of COUNT_WINDOWS) {
-    keys.push({ w, to: "" });
-    for (const v of others) keys.push({ w, to: v });
-    keys.push({ w, to: BASE_VERSION });
-  }
-  counterLimited = false;
-  let anyFail = false;
-  const vals = {};
-  for (const item of keys) {
-    const key = counterKey(item.w, day, item.to);
-    const r = await counterGet(key);
-    vals[key] = r;
-    if (r.n == null && !r.notYet) anyFail = true;
-    await pause(120); /* 一个一个读、中间隔一点：9 个请求不扎堆，免得被计数服务限流 */
-  }
-  /* 被限流：间隔拉长一倍（最长 5 分钟）；之后连着 3 轮都顺当才恢复成 1 分钟 */
-  if (counterLimited) { countEveryMs = Math.min(300000, countEveryMs * 2); countCleanRounds = 0; }
-  else if (!anyFail && ++countCleanRounds >= 3 && countEveryMs !== 60000) countEveryMs = 60000;
-
-  const mk = (text, cls) => { const c = document.createElement("span"); if (cls) c.className = cls; c.textContent = text; return c; };
-  const num = (v) => { const b = document.createElement("b"); b.className = "cnt"; b.textContent = v; return b; };
-  /* 先更新记住的数字再返回：这次没读到就沿用上次的；这个键还没人记过（404）就把记住的清掉，当场生效 */
-  const upd = (key, r) => { if (r.n != null) lastCounts[key] = r.n; else if (r.notYet) lastCounts[key] = null; return lastCounts[key]; };
-
-  counterEl.hidden = false;
-  counterEl.textContent = "";
-  const head = document.createElement("div");
-  head.className = "u-row u-head";
-  head.appendChild(mk("工具使用", "u-name"));
-  head.appendChild(mk("人数", "u-c"));
-  head.appendChild(mk(`其中 ${BASE_VERSION} 用户`, "u-c"));
-  for (const v of others) head.appendChild(mk(`其中 ${v} 用户`, "u-c"));
-  counterEl.appendChild(head);
-  for (const w of COUNT_WINDOWS) {
-    const kTotal = counterKey(w, day);
-    const row = document.createElement("div");
-    row.className = "u-row";
-    const isLive = live && live.id === w.id;
-    const name = mk("", "u-name");
-    if (isLive) { row.classList.add("live-row"); const dot = document.createElement("span"); dot.className = "live-dot"; name.appendChild(dot); }
-    name.appendChild(document.createTextNode(windowName(w)));
-    row.appendChild(name);
-    const total = upd(kTotal, vals[kTotal]);
-    if (total == null) {
-      /* 这一场今天还没人来：整行“—” */
-      for (const v of others) lastCounts[counterKey(w, day, v)] = null;
-      lastCounts[counterKey(w, day, BASE_VERSION)] = null;
-      row.appendChild(num("—"));
-      for (let i = 0; i < others.length; i++) { row.appendChild(num("—")); row.appendChild(num("—")); }
-    } else {
-      row.appendChild(num(total));
-      for (const v of others) {
-        const toV = upd(counterKey(w, day, v), vals[counterKey(w, day, v)]) || 0;  /* 来了人、但还没人切过去：就是 0 */
-        const toBase = upd(counterKey(w, day, BASE_VERSION), vals[counterKey(w, day, BASE_VERSION)]) || 0;
-        const users = Math.max(0, Math.min(total, toV - toBase));
-        row.appendChild(num(total - users));
-        row.appendChild(num(users));
-      }
-    }
-    counterEl.appendChild(row);
-  }
+  if (!w) return;
+  const key = counterKey(w, now, curVersion);
+  counterHit(key);
+  bumpCount(key, 1);
+  setTimeout(() => refreshCounts("switch"), 1500);
 }
 counterTick();
 

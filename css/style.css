@@ -161,15 +161,15 @@ a:hover { text-decoration: underline; }
 /* 窄屏（手机）：播放器只有 150 ~ 270 像素高。排法和电脑上一样（图标在上、文字在下面、居中），
    只是把图标和字按屏幕宽度按比例缩小，几行内容才放得下、不会切掉最后一行 */
 @media (max-width: 520px) {
-  #player-standby { gap: 4px; padding: 6px; }
+  #player-standby { gap: 6px; padding: 6px; }
   #player-standby img {
     width: clamp(44px, 16vw, 88px);
     height: clamp(44px, 16vw, 88px);
     flex: none;
     margin-bottom: 0;
   }
-  #sb-text { gap: 2px; }
-  #sb-label, #sb-name, #sb-countdown { line-height: 1.2; }
+  #sb-text { gap: 4px; }
+  #sb-label, #sb-name, #sb-countdown { line-height: 1.3; }
   #sb-label { font-size: clamp(11px, 3.4vw, 14px); }
   #sb-name { font-size: clamp(12px, 4.2vw, 17px); }
   #sb-time { font-size: clamp(28px, 9.6vw, 40px); }
@@ -330,7 +330,7 @@ a:hover { text-decoration: underline; }
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   padding: 4px 10px 4px 12px;
   background: var(--card);
   border: 1px solid var(--border);
@@ -360,6 +360,9 @@ a:hover { text-decoration: underline; }
 /* ---------- 工具使用（人数）：三行对齐 ---------- */
 .hints { display: block; }
 #visit-count {
+  display: grid; /* 三行是同一张格子：每段文字、每个数各占一格，格子的宽由三行一起定，上下对齐 */
+  grid-template-columns: repeat(7, max-content);
+  align-items: baseline;
   margin-top: 10px;
   padding: 6px 10px 5px;
   text-align: left;
@@ -371,24 +374,27 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.u-row { display: grid; grid-template-columns: max-content max-content 1fr 1fr; align-items: baseline; column-gap: 4px; padding: 1px 0; }
-.u-name { padding-left: 4px; white-space: nowrap; }
-.u-head { color: var(--muted); font-size: 11.5px; padding-bottom: 2px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
-.u-head .u-name { color: var(--text); font-size: 12.5px; font-weight: 700; }
-.u-c { text-align: right; padding-right: 6px; white-space: nowrap; }
+.u-row { display: contents; } /* 行自己没有框，它的格子直接排在整张表的格子里 */
+#visit-count > .u-row > * { padding: 1px 0; white-space: nowrap; }
+/* 每一行的名字前头都留出同样宽的一小块（13px）：正在播的那一场的点画在这块空位里，不占名字的地方，
+   有点的行和没点的行名字对齐，点出现、消失时别的数也不会左右跳 */
+.u-name { grid-column: 1; position: relative; padding-left: 13px; } /* 每一行从第 1 栏起排（没人来的那一行只有两格，也要另起一行） */
 #visit-count .cnt {
   justify-self: end;
-  padding: 0 6px 0 1px;
+  padding: 0 1px 0 2px; /* 数和前后的字之间留一点缝 */
   color: var(--accent-2); /* 与场次时间同色（蓝） */
-  font-size: 14.5px;
-  font-weight: 800;
+  font-weight: 700;
 }
 .live-row .u-name { color: var(--accent-2); font-weight: 600; }
 .live-dot {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  margin: 0;
+  transform: translateY(-50%);
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin: 0 4px 1px 2px;
   border-radius: 50%;
   background: var(--ok);
   animation: live-pulse 1.4s infinite;
@@ -741,10 +747,10 @@ body.fs-fake #player-wrap {
     --p-pad-top: 12px; --p-pad-x: 14px;
     --p-title: 16px; --p-clock: 40px; --p-date: 13px;
     --p-player-top: 10px; --p-player-bot: 10px;
-    --p-ver-fs: 12.5px; --p-ver-btn: 3px 12px; --p-ver-bot: 6px;
+    --p-ver-fs: 12.5px; --p-ver-btn: 3px 12px; --p-ver-bot: 10px;
     --p-slot-fs: 12.5px; --p-slot-pad: 3px 12px; --p-slot-gap: 4px; --p-slot-bot: 4px;
     --p-install-pad: 4px 12px; --p-install-top: 6px;
-    --p-use-fs: 12.5px; --p-use-cnt: 14.5px; --p-use-top: 8px;
+    --p-use-fs: 12.5px; --p-use-top: 8px;
     --p-hint: 12px; --p-hint-top: 6px;
     --p-foot: 46px;
     display: flex;
@@ -765,9 +771,6 @@ body.fs-fake #player-wrap {
   .slot { font-size: var(--p-slot-fs); padding: var(--p-slot-pad); gap: 8px; }
   #install-btn { margin: var(--p-install-top) auto 0; padding: var(--p-install-pad); font-size: 12px; }
   #visit-count { width: 100%; margin-top: var(--p-use-top); font-size: var(--p-use-fs); padding: 5px 10px 4px; }
-  #visit-count .cnt { font-size: var(--p-use-cnt); }
-  .u-head { font-size: 11px; }
-  .u-head .u-name { font-size: var(--p-use-fs); }
   /* 两行提示并成一行：放不下时各自由后面用“…”收住 */
   .hints { width: 100%; display: flex; justify-content: center; gap: 0; font-size: var(--p-hint); margin-top: var(--p-hint-top); }
   .hints .hint.muted { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--p-hint); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -791,9 +794,8 @@ body.fs-fake #player-wrap {
   .page {
     --p-pad-top: 6px; --p-clock: 30px; --p-date: 12px;
     --p-player-top: 6px; --p-player-bot: 6px;
-    --p-ver-fs: 12px; --p-ver-btn: 2px 10px; --p-ver-bot: 4px;
+    --p-ver-fs: 12px; --p-ver-btn: 2px 10px; --p-ver-bot: 8px;
     --p-slot-fs: 12px; --p-slot-gap: 3px; --p-slot-bot: 3px;
-    --p-use-cnt: 13.5px;
   }
 }
 
@@ -807,12 +809,17 @@ body.fs-fake #player-wrap {
     --p-use-top: 4px; --p-hint-top: 2px;
     --p-foot: 42px;
   }
+  /* 最矮的那种手机：播放画面里的字之间回收半步，几行字才放得下 */
+  #player-standby { gap: 5px; }
+  #sb-text { gap: 3px; }
+  #sb-label, #sb-name, #sb-countdown { line-height: 1.25; }
+  #player-standby img { width: 44px; height: 44px; } /* 图标小一点，给字让地方 */
   #site-title { line-height: 1.2; }
   #date-line { line-height: 1.2; }
   #player-wrap { width: 90%; }
   .ver-btn { padding: 1px 10px; }
   .slot { padding: 0 10px; }
   #visit-count { padding: 3px 10px 2px; line-height: 1.3; }
-  .u-row { padding: 0; }
+  #visit-count > .u-row > * { padding: 0; }
   #note { padding: 3px 10px; }
 }
