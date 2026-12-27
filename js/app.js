@@ -1507,10 +1507,11 @@ async function refreshCounts() {
   const reads = await Promise.all(COUNT_WINDOWS.map(async (w) => {
     try {
       const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${counterKey(w, day)}`, { cache: "no-store" });
-      /* 404 = 这个键还没有人记过（刚过零点、新的一天这一场还没人来）：就是 0 人，要清零；
-         被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
-      const j = r.ok ? await r.json() : (r.status === 404 ? { value: 0 } : null);
-      return { w, n: j && typeof j.value === "number" ? j.value : null };
+      /* 404 = 这个键还没有人记过（刚过零点、今天这一场还没人来）：显示“—”（还没开始），并且把记住的上次数字清掉，
+         免得之后再读不到时又冒出昨天的数；被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
+      const notYet = !r.ok && r.status === 404;
+      const j = r.ok ? await r.json() : null;
+      return { w, n: j && typeof j.value === "number" ? j.value : null, notYet };
     } catch (e) { return { w, n: null }; }
   }));
   counterEl.hidden = false;
@@ -1518,7 +1519,7 @@ async function refreshCounts() {
   const lead = document.createElement("span");
   lead.textContent = "今日到访：";
   counterEl.appendChild(lead);
-  reads.forEach(({ w, n }, i) => {
+  reads.forEach(({ w, n, notYet }, i) => {
     if (i) counterEl.appendChild(document.createTextNode(" · "));
     const isLive = live && live.id === w.id;
     if (isLive) {
@@ -1530,8 +1531,10 @@ async function refreshCounts() {
     span.textContent = `${w.label} `;
     const num = document.createElement("b");
     num.className = "cnt";
-    num.textContent = n == null ? (lastCounts[w.id] == null ? "—" : lastCounts[w.id]) : n; /* 这次没读到：沿用上次的数字 */
+    /* 先更新记住的数字，再显示：这次没读到就沿用上次的；今天这一场还没开始（404）就把记住的清掉、显示“—”，当场生效 */
     if (n != null) lastCounts[w.id] = n;
+    else if (notYet) lastCounts[w.id] = null;
+    num.textContent = n == null ? (lastCounts[w.id] == null ? "—" : lastCounts[w.id]) : n;
     span.appendChild(num);
     span.appendChild(document.createTextNode(" 人"));
     if (isLive) span.className = "live-num";
