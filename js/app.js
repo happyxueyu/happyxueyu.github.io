@@ -20,8 +20,8 @@ const DEFAULT_SCHEDULE = [
   {
     id: "pf", name: "晚课F", time: "19:00",
     videos: ["test-media/pf-i0b.mp4", "test-media/pf-s00b.mp4", "test-media/pf-s01b.mp4", "test-media/pf-s02b.mp4",
-      "test-media/pf-s03b.mp4", "test-media/pf-s04b.mp4", "test-media/pf-s05b.mp4", "test-media/pf-e0b.mp4"],
-    durationSec: 3570.8,
+      "test-media/pf-s03b.mp4", "test-media/pf-s04b.mp4", "test-media/pf-s05c.mp4", "test-media/pf-e0b.mp4"],
+    durationSec: 3576.22,
   },
   {
     id: "pm", name: "晚课D", time: "20:00",
@@ -368,7 +368,7 @@ function sessionDurationSec(slot) {
 }
 
 /* ---------- 直播窗口：返回正在进行的场次与已播秒数 ----------
-   两场挨得近时（晚课F 19:59:31 播完，晚课D 20:00 开始）：前一场"播完后的缓冲窗口"还没走完，
+   两场挨得近时（晚课F 19:59:36 播完，晚课D 20:00 开始）：前一场"播完后的缓冲窗口"还没走完，
    后一场就已经到点。所以先找还在播的场次，找不到才轮到刚播完的那一场 */
 function liveSession() {
   const now = Date.now();
@@ -1507,7 +1507,9 @@ async function refreshCounts() {
   const reads = await Promise.all(COUNT_WINDOWS.map(async (w) => {
     try {
       const r = await fetch(`${ABACUS}/get/${ABACUS_NS}/${counterKey(w, day)}`, { cache: "no-store" });
-      const j = r.ok ? await r.json() : null; /* 被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
+      /* 404 = 这个键还没有人记过（刚过零点、新的一天这一场还没人来）：就是 0 人，要清零；
+         被计数服务限流（请求太多）或出错：n 为 null，显示时沿用上次的数字 */
+      const j = r.ok ? await r.json() : (r.status === 404 ? { value: 0 } : null);
       return { w, n: j && typeof j.value === "number" ? j.value : null };
     } catch (e) { return { w, n: null }; }
   }));

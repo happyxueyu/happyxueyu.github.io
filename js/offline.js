@@ -95,12 +95,13 @@ window.JJQOffline = (function () {
     t.objectStore("files").put(rec(m));
     return txDone(t);
   }
-  function dropKey(key) {
-    const t = st.db.transaction(["chunks", "files"], "readwrite");
+  function dropKeyIn(db, key) {
+    const t = db.transaction(["chunks", "files"], "readwrite");
     t.objectStore("chunks").delete(chunkRange(key));
     t.objectStore("files").delete(key);
     return txDone(t);
   }
+  function dropKey(key) { return dropKeyIn(st.db, key); }
   function readChunks(key) {
     return new Promise((res, rej) => {
       const out = [];
@@ -110,15 +111,16 @@ window.JJQOffline = (function () {
       rq.onerror = () => rej(rq.error || new Error("idb"));
     });
   }
-  function readAllMeta() {
+  function readAllMetaIn(db) {
     return new Promise((res, rej) => {
       const out = [];
       let rq;
-      try { rq = st.db.transaction("files", "readonly").objectStore("files").openCursor(); } catch (e) { rej(e); return; }
+      try { rq = db.transaction("files", "readonly").objectStore("files").openCursor(); } catch (e) { rej(e); return; }
       rq.onsuccess = () => { const c = rq.result; if (!c) { res(out); return; } out.push(c.value); c.continue(); };
       rq.onerror = () => rej(rq.error || new Error("idb"));
     });
   }
+  function readAllMeta() { return readAllMetaIn(st.db); }
   function metaGet(k) {
     return new Promise((res, rej) => {
       const r = st.db.transaction("meta", "readonly").objectStore("meta").get(k);
@@ -269,6 +271,16 @@ window.JJQOffline = (function () {
         st.lastErr = name + ": " + String((e && e.message) || e).slice(0, 160); /* 诊断用 */
         if (/quota/i.test(name)) { setReason("space"); return "fatal"; }
         if (name === "AbortError" && starving()) { started = false; continue; } /* 给前台让路，不算失败 */
+        /* 这个来源上根本没有这个文件（404、403，比如刚换上去的一段还没传到主存储）：不算失败，马上换下一个来源取；
+           换过一次还是 404（哪里都没有这个文件）：就按普通失败往下走，隔一会儿再试 */
+        if (/^http 40[34]$/.test(String((e && e.message) || "")) && st.urlFor && st.nSources > 1 && !it.moved) {
+          it.moved = 1;
+          it.src = (it.src + 1) % st.nSources;
+          it.url = st.urlFor(it.rel, it.src);
+          it.noHead = false;
+          await sleep(300);
+          continue;
+        }
         st.fails += 1;
         it.fails = (it.fails || 0) + 1;
         /* 这个文件连着 3 次取不到：换一个来源取（比如主存储出问题时改用本站的同一份） */
@@ -475,6 +487,25 @@ window.JJQOffline = (function () {
     if (st.eventCb) { try { st.eventCb({ type: "blocked", reason }); } catch (e) { /* 忽略 */ } }
   }
 
+  /* 这一页不接着往下存（配置里整体关了、或者这台设备这几天暂停预存）：也把现在用不着的旧文件清掉，免得越攒越多。
+     只删"不在当前场次里"的；场次表读不到、或者一场都没有时什么都不删（免得配置没读到就把存着的都删了） */
+  async function sweepWhenOff(cfg) {
+    try {
+      if (typeof indexedDB === "undefined") return;
+      const slots = (Array.isArray(cfg && cfg.schedule) ? cfg.schedule : []).filter((s) => s && !s.audio && Array.isArray(s.videos));
+      const known = new Set();
+      for (const s of slots) for (const v of s.videos) { const k = keyOf(v); if (k) known.add(k); }
+      if (!known.size) return;
+      const db = await openDb();
+      if (!db) return;
+      const rows = await readAllMetaIn(db);
+      for (const r of rows) {
+        if (r && r.key && !known.has(r.key)) { try { await dropKeyIn(db, r.key); } catch (e) { /* 忽略 */ } }
+      }
+      db.close();
+    } catch (e) { /* 清不了就算了：不影响任何事 */ }
+  }
+
   /* ---------- 启动 ---------- */
   async function initInner(cfg, probe, urls, n) {
     st.probe = probe || null;
@@ -482,10 +513,10 @@ window.JJQOffline = (function () {
     st.opts = o;
     st.urlFor = typeof urls === "function" ? urls : null; /* 把文件路径换算成某个来源的地址 */
     st.nSources = Math.max(1, n || 1);
-    if (o.enabled === false) return;
+    if (o.enabled === false) { await sweepWhenOff(cfg); return; } /* 不存新的，但用不着的旧文件照样清 */
     try {
       const t = +localStorage.getItem(NOPLAY_KEY) || 0;
-      if (t && Date.now() - t < 7 * 24 * 3600 * 1000) return; /* 这台设备最近播不了本机副本：7 天内整体不用预下载 */
+      if (t && Date.now() - t < 7 * 24 * 3600 * 1000) { await sweepWhenOff(cfg); return; } /* 这台设备最近播不了本机副本：7 天内整体不用预下载（旧文件照样清） */
     } catch (e) { /* 忽略 */ }
     st.enabled = true;
     try {
