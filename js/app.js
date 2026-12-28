@@ -1208,9 +1208,7 @@ function finishSession() {
   playerState.textContent = "待机";
   showToast("本场播放已结束", "ok");
   updateUI();
-  if (typeof swReloadPending !== "undefined" && swReloadPending) {
-    setTimeout(() => location.reload(), 1500); /* 推迟的版本更新此刻生效 */
-  }
+  setTimeout(swTryReload, 1500); /* 有新版在等：本场收尾后看一眼，安全的话现在就刷新（下一场快到了就再等） */
 }
 
 /* 禁止手动控制入口 */
@@ -1312,6 +1310,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (!wakeLock) requestWakeLock();
   resumeAfterBackground();
+  swCheck(false); /* 回到前台：查一下有没有新版（至多 5 分钟一次） */
+  swTryReload();
 });
 /* iOS 从 bfcache 恢复页面时也会暂停视频：pageshow 补救一次 */
 window.addEventListener("pageshow", (e) => {
@@ -1501,6 +1501,7 @@ function tick() {
   if (!playing) checkSchedule();
   updateUI();
   counterTick();
+  if (++swTick % 5 === 0) swTryReload(); /* 有新版在等：每 5 秒看一次，是不是到了安全的时候 */
 }
 
 /* ---------- 一键添加到手机桌面（安卓 beforeinstallprompt；iOS/微信给指引） ----------
@@ -1877,24 +1878,68 @@ if (window.JJQReport) {
   setInterval(() => { if (window.JJQOffline) JJQReport.speed(JJQOffline.speedKB()); }, 30000);
 }
 
-/* ---------- Service Worker（PWA 离线 + 版本自愈） ---------- */
+/* ---------- 版本更新（Service Worker，PWA 离线）：开着的页面趁空自己换新版 ----------
+   以前只在打开页面那一刻查一次有没有新版：页面一直开着不关，就一直是旧版；播放中遇到新版想等播完再刷新，
+   那一处因为写法的毛病从来没能生效。现在的规矩：
+   ① 打开页面时查一次，之后每半小时查一次，从别的程序切回来也查（至多 5 分钟一次）；
+   ② 发现新版，只在“安全的时候”刷新自己（swSafeNow）：没在播；这个页面打开不到 15 秒不刷；上一回为更新刷新不到 1 分钟不刷（防来回刷）；
+      离任何一场开播不到 15 分钟、那一场的时段里和播完 5 分钟以内，都不刷；
+   ③ 不安全就先记着，每 15 秒看一次、场次收尾后再看一次，到了安全的时候再刷；
+   ④ 头一回来的设备（打开时还没有离线缓存程序管着）不算更新：那一刻页面本来就是刚从线上取的。 */
+let swReloadPending = false; /* 有新版在等：到了安全的时候刷新 */
+let swReloaded = false;      /* 这个页面已经为更新刷新过一次 */
+let swHadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller); /* 打开时已经有离线缓存程序管着 */
+let swReg = null;
+let swLastCheck = 0;
+let swTick = 0;
+const pageLoadedAt = Date.now();
+const SW_SAFE_GAP_MS = 15 * 60 * 1000; /* 开播前这么久以内不刷新 */
+const SW_SAFE_TAIL_MS = 3 * 60 * 1000; /* 播完（连进场缓冲那 2 分钟）以后再等这么久 */
+const SW_RELOAD_KEY = "jjq_swreload";  /* sessionStorage 里记着上一回为更新刷新的时刻 */
+function swSafeNow() {
+  if (playing) return false;
+  const now = Date.now();
+  if (now - pageLoadedAt < 15000) return false;
+  try { if (now - (Number(sessionStorage.getItem(SW_RELOAD_KEY)) || 0) < 60000) return false; } catch (e) { /* 用不了 sessionStorage 就不管这条 */ }
+  const today = new Date();
+  for (const day of [today, new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)]) {
+    for (const slot of VIEW) {
+      const start = slotDate(slot, day).getTime();
+      const dur = (slot.durationSec || 0) * 1000;
+      if (!dur) return false; /* 不知道这一场多长：宁可不刷 */
+      if (now >= start - SW_SAFE_GAP_MS && now <= start + dur + SESSION_TAIL_SEC * 1000 + SW_SAFE_TAIL_MS) return false;
+    }
+  }
+  return true;
+}
+function swTryReload() {
+  if (!swReloadPending || swReloaded) return;
+  if (!swSafeNow()) return;
+  swReloaded = true;
+  try { sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+  location.reload();
+}
+function swCheck(force) {
+  if (!swReg) return;
+  const now = Date.now();
+  if (!force && now - swLastCheck < 5 * 60 * 1000) return; /* 至多 5 分钟查一次 */
+  swLastCheck = now;
+  swReg.update().catch(() => {});
+}
+window.JJQUpdate = { check: swCheck, safe: swSafeNow, pending: () => swReloadPending }; /* 给检查、诊断用 */
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js")
       /* 浏览器对缓存脚本的更新检查有节流（不是每次打开都查）；这里每次打开都主动查一次，
-         让线上的修复在下一次打开页面时就能到达已访问过的人 */
-      .then((reg) => { reg.update().catch(() => {}); })
+         让线上的修复最晚在下一次打开页面时到达已访问过的人 */
+      .then((reg) => { swReg = reg; swCheck(true); })
       .catch(() => {});
   });
-  let swReloaded = false;
-  let swReloadPending = false; /* 播放中遇到更新：推迟到本场结束再刷新 */
+  setInterval(() => swCheck(false), 30 * 60 * 1000); /* 页面一直开着：每半小时查一次 */
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (swReloaded || !navigator.serviceWorker.controller) return;
-    swReloaded = true;
-    if (playing) {
-      swReloadPending = true; /* 不打断播放，结束后再刷新 */
-    } else {
-      location.reload();
-    }
+    if (!navigator.serviceWorker.controller) return;
+    if (!swHadController) { swHadController = true; return; } /* 头一回来：离线缓存程序刚接管，不算更新 */
+    swReloadPending = true;
+    swTryReload();
   });
 }
