@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v70";
+const CACHE = "jjq-toolbox-v71";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -37,10 +37,24 @@ const PRECACHE = [
   "./test-media/audio-bg.jpg",
 ];
 
+/* 取一项：直接从线上取（cache: "reload"，不走浏览器自己的缓存）。取不到（断网、被拒）隔 1.5 秒再试，最多 3 次 */
+function fetchFresh(url, tries) {
+  return fetch(url, { cache: "reload" }).then((r) => {
+    if (!r.ok) throw new Error(url + " http " + r.status);
+    return r;
+  }).catch((e) => {
+    if (tries < 2) return new Promise((res) => setTimeout(res, 1500)).then(() => fetchFresh(url, tries + 1));
+    throw e;
+  });
+}
+/* 装新版：清单里的每一项都要从线上取新的。不走浏览器自己的缓存，是因为手机 10 分钟内打开过页面时，
+   浏览器缓存里还是旧文件（GitHub Pages 给的是 10 分钟有效期），照缓存装进去、页面刷新完还是旧的。
+   有一项 3 次都取不到：这一版就不装（装了一半的删掉），离线缓存程序还是原来那版，下一次检查更新再试 */
 self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(PRECACHE))
+      .then((c) => Promise.all(PRECACHE.map((u) => fetchFresh(u, 0).then((r) => c.put(u, r)))))
+      .catch((err) => caches.delete(CACHE).then(() => { throw err; }))
       .then(() => self.skipWaiting())
   );
 });
