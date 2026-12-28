@@ -1919,6 +1919,20 @@ function swTryReload() {
   try { sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
   location.reload();
 }
+/* 有新版开始装：让后台预存视频先停一停，把线路让给新版的 25 个小文件（视频也从本站取、或者网慢的时候，
+   它们会被视频挤住、很久装不完——装不完页面就一直换不成新版）。装完、装不成、或者过了 2 分钟就放开 */
+function swWatch(reg) {
+  let timer = 0;
+  const release = () => { clearTimeout(timer); timer = 0; if (window.JJQOffline && JJQOffline.hold) JJQOffline.hold(false); };
+  reg.addEventListener("updatefound", () => {
+    const w = reg.installing;
+    if (!w) return;
+    if (window.JJQOffline && JJQOffline.hold) JJQOffline.hold(true);
+    w.addEventListener("statechange", () => { if (w.state !== "installing") release(); });
+    clearTimeout(timer);
+    timer = setTimeout(release, 120000);
+  });
+}
 function swCheck(force) {
   if (!swReg) return;
   const now = Date.now();
@@ -1932,7 +1946,7 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register("sw.js")
       /* 浏览器对缓存脚本的更新检查有节流（不是每次打开都查）；这里每次打开都主动查一次，
          让线上的修复最晚在下一次打开页面时到达已访问过的人 */
-      .then((reg) => { swReg = reg; swCheck(true); })
+      .then((reg) => { swReg = reg; swWatch(reg); swCheck(true); })
       .catch(() => {});
   });
   setInterval(() => swCheck(false), 30 * 60 * 1000); /* 页面一直开着：每半小时查一次 */

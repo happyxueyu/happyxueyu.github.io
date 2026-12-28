@@ -217,8 +217,10 @@ window.JJQOffline = (function () {
   }
 
   /* ---------- 下载一个文件（可断点续存） ---------- */
+  let holdReason = ""; /* 页面让预存暂时让路的原因（现在只有一种：正在装新版的离线缓存） */
   function waitReason(started) {
     if (typeof navigator.onLine === "boolean" && !navigator.onLine) return "offline";
+    if (holdReason) return holdReason;
     const link = linkReason();
     if (link) return link;
     const p = st.probe ? st.probe() : null;
@@ -597,11 +599,14 @@ window.JJQOffline = (function () {
     onStatus(cb) { st.statusCb = cb; emit(); },
     onEvent(cb) { st.eventCb = typeof cb === "function" ? cb : null; },
     speedKB() { return st.speedN >= 2 ? Math.round(st.speed) : 0; },
+    /* 让预存暂时停一停、把线路让出来（装新版的离线缓存那几秒）；on = false 就接着存。
+       正在取的那一块会先取完（最多 1 MB），每 3 秒看一次，所以放开以后几秒内就接着存 */
+    hold(on) { holdReason = on ? "update" : ""; },
     /* 诊断用 */
     debug() {
       const tail = (k) => String(k).split("/").pop();
       return {
-        ok: st.ok, enabled: st.enabled, reason: st.reason, total: st.list.length, fails: st.fails, lastErr: st.lastErr || "", src: srcIdxOf(),
+        ok: st.ok, enabled: st.enabled, reason: st.reason, hold: holdReason, total: st.list.length, fails: st.fails, lastErr: st.lastErr || "", src: srcIdxOf(),
         files: Array.from(st.files.values(), (m) => tail(m.key) + ":" + m.have + "/" + m.size + (m.done ? "d" : "")),
         urls: Array.from(st.urls, ([k, u]) => tail(k) + "=" + u.slice(-6)),
         bad: Array.from(st.bad, tail),
