@@ -952,13 +952,14 @@
     }
   }
   /* 分布小表：数一数每个名字各有多少台（条），画成横条 */
-  function dist(parent, title, items, keyFn, top, byKeyOrder) {
+  /* cls：加在盒子上的样式类。“dist-all”给“按地区”用——占满一整行、分两栏、不限高度，所有地区都摊开（以前只列前 10 个） */
+  function dist(parent, title, items, keyFn, top, byKeyOrder, cls) {
     const cnt = new Map();
     items.forEach((x) => { const k = keyFn(x) || "未知"; cnt.set(k, (cnt.get(k) || 0) + 1); });
     const list = Array.from(cnt.entries()).sort((a, b) => (byKeyOrder ? (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : b[1] - a[1]));
     const shown = top ? list.slice(0, top) : list;
     const total = items.length;
-    const box = el("div", null, "dist");
+    const box = el("div", null, "dist" + (cls ? " " + cls : ""));
     box.appendChild(el("div", title + (total ? " · " + total : ""), "t"));
     const mx = Math.max(1, ...shown.map((x) => x[1]));
     shown.forEach(([k, n]) => {
@@ -1094,8 +1095,15 @@
   }
 
   /* 终端明细的筛选条件。skipSes = 不看"场次"那一条（每场终端明细是按记录里的场次分行的，不走这里） */
+  /* 这一条记录里有没有这一场：新存法（记录里有 ss）看 ss——这一天里待过的每一场都在里面；老存法只有 r.ses（这一天最后一场）。
+     以前只看 r.ses：一场放完以后设备再上报，场次一栏就是空的，按场次筛出来的只剩“最后一次上报正好在播”的那几台
+     （12-29 早课 133 台在看，筛早课只出来 27 台） */
+  function inSession(r, sid) {
+    const ss = ssOf(r);
+    return Object.keys(ss).length ? !!ss[sid] : r.ses === sid;
+  }
   function matchDev(r, skipSes) {
-    if (!skipSes && q.ses && r.ses !== q.ses) return false;
+    if (!skipSes && q.ses && !inSession(r, q.ses)) return false;
     const f = q.f;
     if ((f.t && r.t !== f.t) || (f.o && r.o !== f.o) || (f.b && r.b !== f.b) || (f.n && r.n !== f.n) || (f.v && r.v !== f.v)) return false;
     if (f.pre && preGroup(r) !== f.pre) return false;
@@ -1138,17 +1146,19 @@
       ["平均首帧用时", ffs.length ? (ffs.reduce((a, b) => a + b, 0) / ffs.length / 1000).toFixed(1) + " 秒" : "—", ffs.length ? ffs.length + " 次出画面" : ""],
       ["累计观看时长", dur(playSec), nWatch ? "看过播放的设备平均每台 " + dur(playSec / nWatch) : ""],
     ]);
-    h3(stats, "分布（台数按设备去重；“按天”是每天有多少条记录）");
+    h3(stats, "分布（台数按设备去重；“按天”是每天有多少条记录；“按地区”所有地区都列出来）");
     const grid = el("div", null, "dist-grid");
     stats.appendChild(grid);
     dist(grid, "按天", rows, (r) => r.day, 0, true);
-    dist(grid, "按终端类型", devs, (m) => m.latest.t);
-    dist(grid, "按系统", devs, (m) => m.latest.o);
-    dist(grid, "按浏览器", devs, (m) => m.latest.b);
-    dist(grid, "按网络", devs, (m) => m.latest.n);
-    dist(grid, "按地区", devs, (m) => m.latest.p, 10);
-    dist(grid, "按场次", devs, (m) => (m.latest.ses ? sesName(m.latest.ses) : "—"));
-    dist(grid, "按页面版本", devs, (m) => m.latest.v);
+    const latest = devs.map((m) => m.latest); /* 每台设备取最近一天的记录 */
+    dist(grid, "按终端类型", latest, (r) => r.t);
+    dist(grid, "按系统", latest, (r) => r.o);
+    dist(grid, "按浏览器", latest, (r) => r.b);
+    dist(grid, "按网络", latest, (r) => r.n);
+    dist(grid, "按地区", latest, (r) => r.p, 0, false, "dist-all"); /* 所有地区都列出来 */
+    /* 按场次：一台设备待过一场就算一次（选了场次就只算这一场） */
+    dist(grid, "按场次（一台一场算一次）", sessionPairs(latest).filter((x) => !q.ses || x.sid === q.ses), (x) => (x.sid ? sesName(x.sid) : "—"));
+    dist(grid, "按页面版本", latest, (r) => r.v);
     const cols = devCols(now);
     qCols = cols;
     $("q-count").textContent = `共 ${fmtInt(rows.length)} 条 · ${fmtInt(nDev)} 台`;
@@ -1174,6 +1184,15 @@
     return out;
   }
   const ssOf = (r) => (r && r.ss && typeof r.ss === "object" ? r.ss : {});
+  /* 这些设备的记录里各有哪几场：一台设备一场算一次（新存法这一天待过的每一场都算；老存法只有最后一场；一场都没有的记成“—”） */
+  function sessionPairs(recs) {
+    const out = [];
+    recs.forEach((r) => {
+      const keys = Object.keys(ssOf(r));
+      (keys.length ? keys : [r.ses || ""]).forEach((sid) => out.push({ id: r.id, sid }));
+    });
+    return out;
+  }
   /* 场次的名字：播放计划里有的用名字；计划里已经没有的（比如以前放过的场次）就直接写编号 */
   const sesLabel = (sid) => (sessions().some((s) => s.id === sid) ? sesName(sid) : sid);
   const DEV_KEYS = ["id", "first", "last", "t", "o", "b", "p", "ci", "i", "n", "s", "v", "st", "pre", "preN", "preT", "why", "spd"];
@@ -1278,6 +1297,18 @@
       });
     });
     const rows = all.filter((x) => !q.ses || x.sid === q.ses);
+    /* 分布：这段时间里（选了场次就只算这一场）的设备。同一台跨天只算一台：名单按日子从新到旧排好了，取第一次出现的那一行 */
+    h3(stats, "分布" + (q.ses ? "（只看 " + sesName(q.ses) + "）" : "") + "（台数按设备去重；“按地区”所有地区都列出来）");
+    const grid = el("div", null, "dist-grid");
+    stats.appendChild(grid);
+    const uniq = [];
+    const seen = new Set();
+    rows.forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); uniq.push(x); } });
+    dist(grid, "按终端类型", uniq, (x) => x.t);
+    dist(grid, "按系统", uniq, (x) => x.o);
+    dist(grid, "按浏览器", uniq, (x) => x.b);
+    dist(grid, "按网络", uniq, (x) => x.n);
+    dist(grid, "按地区", uniq, (x) => x.p, 0, false, "dist-all");
     const cols = sesCols(now);
     qCols = cols;
     $("q-count").textContent = `共 ${fmtInt(rows.length)} 条 · ${fmtInt(new Set(rows.map((x) => x.id)).size)} 台`;
