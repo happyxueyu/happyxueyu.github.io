@@ -952,7 +952,8 @@
     }
   }
   /* 分布小表：数一数每个名字各有多少台（条），画成横条 */
-  /* cls：加在盒子上的样式类。“dist-all”给“按地区”用——占满一整行、分两栏、不限高度，所有地区都摊开（以前只列前 10 个） */
+  /* cls：加在盒子上的样式类。“dist-all”给“按地区”用——占满一整行、分两栏，所有地区都摊开（以前只列前 10 个）；
+     “dist-wide”给“按浏览器”“按网络”用——占两格，名字和数字都放得下；“dist-days”给“按天”用——日子多的时候可以在里面上下滚 */
   function dist(parent, title, items, keyFn, top, byKeyOrder, cls) {
     const cnt = new Map();
     items.forEach((x) => { const k = keyFn(x) || "未知"; cnt.set(k, (cnt.get(k) || 0) + 1); });
@@ -1149,12 +1150,12 @@
     h3(stats, "分布（台数按设备去重；“按天”是每天有多少条记录；“按地区”所有地区都列出来）");
     const grid = el("div", null, "dist-grid");
     stats.appendChild(grid);
-    dist(grid, "按天", rows, (r) => r.day, 0, true);
+    dist(grid, "按天", rows, (r) => r.day, 0, true, "dist-days");
     const latest = devs.map((m) => m.latest); /* 每台设备取最近一天的记录 */
     dist(grid, "按终端类型", latest, (r) => r.t);
     dist(grid, "按系统", latest, (r) => r.o);
-    dist(grid, "按浏览器", latest, (r) => r.b);
-    dist(grid, "按网络", latest, (r) => r.n);
+    dist(grid, "按浏览器", latest, (r) => r.b, 0, false, "dist-wide");
+    dist(grid, "按网络", latest, (r) => r.n, 0, false, "dist-wide");
     dist(grid, "按地区", latest, (r) => r.p, 0, false, "dist-all"); /* 所有地区都列出来 */
     /* 按场次：一台设备待过一场就算一次（选了场次就只算这一场） */
     dist(grid, "按场次（一台一场算一次）", sessionPairs(latest).filter((x) => !q.ses || x.sid === q.ses), (x) => (x.sid ? sesName(x.sid) : "—"));
@@ -1306,8 +1307,8 @@
     rows.forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); uniq.push(x); } });
     dist(grid, "按终端类型", uniq, (x) => x.t);
     dist(grid, "按系统", uniq, (x) => x.o);
-    dist(grid, "按浏览器", uniq, (x) => x.b);
-    dist(grid, "按网络", uniq, (x) => x.n);
+    dist(grid, "按浏览器", uniq, (x) => x.b, 0, false, "dist-wide");
+    dist(grid, "按网络", uniq, (x) => x.n, 0, false, "dist-wide");
     dist(grid, "按地区", uniq, (x) => x.p, 0, false, "dist-all");
     const cols = sesCols(now);
     qCols = cols;
