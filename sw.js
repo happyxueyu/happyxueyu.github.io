@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v81";
+const CACHE = "jjq-toolbox-v82";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -35,6 +35,10 @@ const PRECACHE = [
   "./icons/icon-am-192.png",
   "./icons/icon-am-512.png",
   "./test-media/audio-bg.jpg",
+  /* 正常播放的页面（2027-01-01 起用 /ok/ 这个地址）：页面和它自己的清单 */
+  "./ok/",
+  "./ok/index.html",
+  "./ok/manifest.json",
 ];
 
 /* 取一项：直接从线上取（cache: "reload"，不走浏览器自己的缓存）。取不到（断网、被拒）隔 1.5 秒再试，最多 3 次 */
@@ -137,12 +141,15 @@ self.addEventListener("fetch", (e) => {
     /\.(html|js|css|json)$/.test(url.pathname) ||
     url.pathname === "./" || url.pathname === "/";
 
+  /* /ok（不带斜杠）按 /ok/ 算：线上会自动跳到 /ok/，离线时没有这一次跳转，直接拿缓存里的 /ok/ 那一页 */
+  const req = url.pathname === "/ok" ? url.origin + "/ok/" : e.request;
+
   if (isDocLike) {
-    /* config.json 是总开关（场次、预下载开关都在里面）：永远先取线上最新的，取不到才用缓存 */
-    e.respondWith(/\/config\.json$/.test(url.pathname) ? networkFirst(e.request) : staleWhileRevalidate(e.request));
+    /* config.json 是总开关（场次、预下载开关、公告都在里面）：永远先取线上最新的，取不到才用缓存 */
+    e.respondWith(/\/config\.json$/.test(url.pathname) ? networkFirst(req) : staleWhileRevalidate(req));
   } else {
-    e.respondWith(cacheFirst(e.request).catch(() => {
-      if (e.request.mode === "navigate") return caches.match("./index.html");
+    e.respondWith(cacheFirst(req).catch(() => {
+      if (e.request.mode === "navigate") return caches.match(/^\/ok(\/|$)/.test(url.pathname) ? "./ok/index.html" : "./index.html");
       return Response.error();
     }));
   }

@@ -123,6 +123,11 @@ const sbLabel = document.getElementById("sb-label");
 const sbName = document.getElementById("sb-name");
 const sbTime = document.getElementById("sb-time");
 const sbCountdown = document.getElementById("sb-countdown");
+const sbText = document.getElementById("sb-text");
+const sbNotice = document.getElementById("sb-notice");
+const sbNoticeText = document.getElementById("sb-notice-text");
+const sbNoticeEnd = document.getElementById("sb-notice-end");
+const endedText = document.getElementById("ended-text");
 const slotsEl = document.getElementById("slots");
 const unmuteBtn = document.getElementById("unmute-btn");
 const wakeHint = document.getElementById("wake-hint");
@@ -153,6 +158,43 @@ let soloMode = false;              // 当前背景段是否为整幅场景（片
 /* ---------- 媒体地址：本站（GitHub Pages）上的相对路径换成完整地址；外部存储线路见下方 VIDEO_BASE ---------- */
 function mediaUrl(rel) {
   return new URL(rel, location.origin + "/").href;
+}
+
+/* ---------- 公告（config.json 里的 notices，每一项 { from, to, text, end, stop }）----------
+   只在首页（/ 或 /index.html）生效；2027 年起正常播放的页面在 /ok/，那一页永远不理公告。
+   没写 stop 的：到了时间就在待机画面上显示（原来那四行“下一场将播放…”换成公告），时间一过自动换回来；
+     只是换字，播放、人数统计这些照旧。
+   写了 stop 的：从 from 起（不写 to 就一直算）首页不再播放、不再记人数，整个页面只剩这一句（结束画面）。
+   时间按本机时钟算（和排场次用的是同一个时钟）；from / to 写成 2026-12-31T05:00 这样的本地时间 */
+const NOTICE_PAGE = /^(\/|\/index\.html)$/.test(location.pathname); /* 是不是首页 */
+let NOTICES = []; /* 读清单的时候填 */
+let isEnded = false; /* 首页停用中：清单里带 stop 的公告正生效 */
+function noticeTime(str) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(str || "").trim());
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)).getTime() : NaN;
+}
+/* 这一刻该显示哪一条公告（没有就 null） */
+function noticeAt(t) {
+  if (!NOTICE_PAGE) return null;
+  for (const n of NOTICES) {
+    if (!n || typeof n.text !== "string") continue;
+    const a = noticeTime(n.from);
+    if (!isFinite(a) || t < a) continue;
+    if (t < (n.to ? noticeTime(n.to) : Infinity)) return n;
+  }
+  return null;
+}
+function endedNow() { const n = noticeAt(Date.now()); return !!(n && n.stop); }
+function applyEnded(on) {
+  /* 和页面上的状态比，不只和记着的变量比：首页那一段小程序可能已经先把结束画面摆出来了，清单里要是没有停用这一条，这里要把它撤掉 */
+  if (on === isEnded && on === document.documentElement.classList.contains("is-ended")) return;
+  isEnded = on;
+  document.documentElement.classList.toggle("is-ended", on);
+  if (!on) return;
+  if (playing) finishSession(); /* 正在播的也收掉（正常碰不到：停用的时刻没有场次在播） */
+  if (wakeLock) { try { wakeLock.release(); } catch (e) { /* 忽略 */ } } /* 结束画面不用亮着屏 */
+  if (window.JJQOffline && JJQOffline.hold) JJQOffline.hold(true); /* 视频预下载也停 */
+  endedText.textContent = (noticeAt(Date.now()) || {}).text || "";
 }
 
 /* ---------- 视频预下载（本机副本，实现见 js/offline.js） ---------- */
@@ -458,7 +500,7 @@ function finishKey(slot) { return slot.id + "_" + dayKey(); }
 
 /* ---------- 定时检查（直播式：直播时段进场一律加入同步） ---------- */
 function checkSchedule() {
-  if (playing) return;
+  if (playing || isEnded) return;
   const live = liveSession();
   if (!live) return;
   if (finishedToday.has(finishKey(live.slot))) return; /* 本场已放完，不再重播 */
@@ -471,7 +513,7 @@ function checkSchedule() {
 /* ---------- 场景渲染：背景时间轴（片头/主景/结尾）+ 字幕条交叉淡入 ---------- */
 function setBgEntry(entry) {
   if (!entry || !entry.img) return;
-  const url = new URL(entry.img, location.href).href;
+  const url = mediaUrl(entry.img);
   const key = url + (entry.solo ? "|solo" : "");
   if (key === currentBgKey) return;
   currentBgKey = key;
@@ -500,7 +542,7 @@ function setBgEntry(entry) {
 }
 function setStrip(imgPath) {
   if (!imgPath) return;
-  const url = new URL(imgPath, location.href).href;
+  const url = mediaUrl(imgPath);
   if (url === currentSceneKey) return;
   currentSceneKey = url;
   const back = frontStrip === stripA ? stripB : stripA;
@@ -535,10 +577,10 @@ function syncSceneToTime(t) {
   if (hit) setStrip(hit.strip);
 }
 function preloadScenes(slot) {
-  (slot.bgs || []).forEach((b) => { const i = new Image(); i.src = new URL(b.img, location.href).href; });
+  (slot.bgs || []).forEach((b) => { const i = new Image(); i.src = mediaUrl(b.img); });
   if (!slot.scenes) return;
   slot.scenes.slice(0, 6).forEach((s) => {
-    if (s.strip) { const i = new Image(); i.src = new URL(s.strip, location.href).href; }
+    if (s.strip) { const i = new Image(); i.src = mediaUrl(s.strip); }
   });
 }
 /* 滑动窗口预取：只提前加载接下来的几张字幕条 */
@@ -552,7 +594,7 @@ function prefetchUpcomingScenes(t) {
   for (let k = idx; k <= idx + 4 && k < currentSlot.scenes.length; k++) {
     const p = currentSlot.scenes[k].strip || currentSlot.scenes[k].full;
     if (!p) continue;
-    const url = new URL(p, location.href).href;
+    const url = mediaUrl(p);
     if (!scenePrefetched.has(url)) {
       scenePrefetched.add(url);
       new Image().src = url;
@@ -662,7 +704,7 @@ async function startPlay(slot, opts = {}) {
       if (joinIdx >= mediaParts.length) { finishSession(); return; }
     }
     partIdx = joinIdx;
-    video.src = mediaParts[partIdx];
+    video.src = mediaUrl(mediaParts[partIdx]);
     video.muted = false;
     playerState.textContent = "播放中";
     currentSceneKey = "";
@@ -1309,7 +1351,7 @@ function resumeAfterBackground() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (!wakeLock) requestWakeLock();
+  if (!wakeLock && !isEnded) requestWakeLock(); /* 首页停用以后（结束画面）不用亮着屏 */
   resumeAfterBackground();
   swCheck(false); /* 回到前台：查一下有没有新版（至多 5 分钟一次） */
   swTryReload();
@@ -1458,13 +1500,23 @@ function updateUI() {
 
   /* 待机层与预载 */
   if (!playing) {
+    /* 公告：到了时间把原来那四行换成公告（只是换字），时间一过换回来 */
+    const nt = noticeAt(Date.now());
+    if (nt && !nt.stop) {
+      if (sbNotice.hidden) { sbNotice.hidden = false; sbText.hidden = true; }
+      if (sbNoticeText.textContent !== nt.text) sbNoticeText.textContent = nt.text;
+      if (sbNoticeEnd.textContent !== (nt.end || "")) sbNoticeEnd.textContent = nt.end || "";
+      sbNoticeEnd.hidden = !nt.end;
+    } else if (!sbNotice.hidden) {
+      sbNotice.hidden = true; sbText.hidden = false;
+    }
     sbLabel.textContent = isTomorrow ? "明天将播放" : "下一场将播放";
     sbName.textContent = next.slot.name;
     sbTime.textContent = next.slot.time;
     sbCountdown.textContent = `还有 ${formatSpan(ms)}`;
     if (next.slot.audio) {
-      const url = new URL(next.slot.audio, location.href).href;
-      if (video.src !== url) video.src = next.slot.audio; /* 预载下一场音频（经视频元素） */
+      const url = mediaUrl(next.slot.audio);
+      if (video.src !== url) video.src = url; /* 预载下一场音频（经视频元素） */
     } else if (next.slot.videos && next.slot.videos.length) {
       const rel = next.slot.videos[0];
       const url = videoUrl(rel);
@@ -1499,9 +1551,10 @@ function formatSpan(ms) {
 
 /* ---------- 主循环 ---------- */
 function tick() {
-  if (!playing) checkSchedule();
+  applyEnded(endedNow()); /* 首页停用：到点当场换成结束画面（页面开着过了零点也一样） */
+  if (!playing && !isEnded) checkSchedule();
   updateUI();
-  counterTick();
+  if (!isEnded) counterTick(); /* 停用以后不再记人数、不再读数 */
   if (++swTick % 5 === 0) swTryReload(); /* 有新版在等：每 5 秒看一次，是不是到了安全的时候 */
 }
 
@@ -1590,7 +1643,7 @@ function initApp() {
   setInterval(tick, 1000);
   /* 测试播放：?play=am|pm 从头播放预览（非同步模式） */
   const want = new URLSearchParams(location.search).get("play");
-  if (want) {
+  if (want && !isEnded) {
     const slot = VIEW.find((s) => s.id === want);
     if (slot) {
       showToast(`测试播放：${slot.name}`, "info", 2000);
@@ -1601,16 +1654,17 @@ function initApp() {
   }
 }
 
-fetch(new Request("config.json", { cache: "no-store" }))
+fetch(new Request("/config.json", { cache: "no-store" }))
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error("http " + r.status))))
   .then((cfg) => {
     if (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length) {
       SCHEDULE = cfg.schedule;
       GRACE_MIN = typeof cfg.graceMin === "number" && cfg.graceMin > 0 ? cfg.graceMin : DEFAULT_GRACE_MIN;
+      NOTICES = Array.isArray(cfg.notices) ? cfg.notices : []; /* 公告清单（没有这一项就是没有公告） */
       readVersion(cfg);
       rebuildView();
       initVideoBase(cfg);
-      if (window.JJQOffline) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
+      if (window.JJQOffline && !endedNow()) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
     }
   })
   .catch(() => { /* 离线或缺失：使用默认 */ })
@@ -1709,7 +1763,7 @@ function askClock() {
   const finish = () => { clockReady = true; settled = true; };
   setTimeout(finish, 4000);
   try {
-    fetch("__jjq-time?_=" + t0, { cache: "no-store" }).then((r) => {
+    fetch("/__jjq-time?_=" + t0, { cache: "no-store" }).then((r) => {
       if (settled) return;
       const server = Date.parse(r.headers.get("Date") || "");
       const off = server - (t0 + Date.now()) / 2;
@@ -2046,7 +2100,7 @@ function swCheck(force) {
 window.JJQUpdate = { check: swCheck, safe: swSafeNow, pending: () => swReloadPending }; /* 给检查、诊断用 */
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js")
+    navigator.serviceWorker.register("/sw.js")
       /* 浏览器对缓存脚本的更新检查有节流（不是每次打开都查）；这里每次打开都主动查一次，
          让线上的修复最晚在下一次打开页面时到达已访问过的人 */
       .then((reg) => { swReg = reg; swWatch(reg); swCheck(true); })

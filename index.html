@@ -5,12 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="工具箱：定时自动播放指定视频，早 5:30、晚 19:00 与晚 20:00 各播放一遍。">
   <title>工具箱</title>
-  <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="manifest" href="manifest.json">
+  <script>
+    /* 首页专用（/ok/ 那份页面没有这一段）：2027-01-01 起首页停用，整个页面只写一句“本阶段测试已结束”
+       （config.json 里 notices 的最后一条）。这里先按日期把结束画面定下来，页面一打开就是它，不会先闪一下播放页面；
+       js/app.js 读完清单以后按清单为准 */
+    if (/^(\/|\/index\.html)$/.test(location.pathname) && new Date() >= new Date(2027, 0, 1)) document.documentElement.classList.add("is-ended");
+  </script>
+  <link rel="icon" type="image/png" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#0b0e17">
   <meta name="apple-mobile-web-app-title" content="工具箱">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <main class="page">
@@ -57,12 +63,17 @@
       <button id="start-btn" hidden>▶ 点击开始播放</button>
 
       <div id="player-standby">
-        <img src="icons/icon-192.png" alt="" width="88" height="88">
+        <img src="/icons/icon-192.png" alt="" width="88" height="88">
         <div id="sb-text">
           <div id="sb-label">下一场将播放</div>
           <div id="sb-name">—</div>
           <div id="sb-time">--:--</div>
           <div id="sb-countdown">—</div>
+        </div>
+        <!-- 公告（config.json 的 notices 到了时间换上来，平时藏着）：第一句 + 结尾那一句 -->
+        <div id="sb-notice" hidden>
+          <div id="sb-notice-text"></div>
+          <div id="sb-notice-end"></div>
         </div>
       </div>
       <div id="player-state">待机</div>
@@ -96,10 +107,13 @@
     <a href="mailto:329665584@qq.com">329665584@qq.com</a>
   </footer>
 
+  <!-- 首页停用（2027-01-01 起）：整个页面只剩这一句；显不显示由 <html> 上的 is-ended 决定（见 css/style.css） -->
+  <div id="ended"><div id="ended-text">本阶段测试已结束</div></div>
+
   <div id="toast-container"></div>
-  <script src="js/report.js"></script>
-  <script src="js/offline.js"></script>
-  <script src="js/devstat.js"></script>
-  <script src="js/app.js"></script>
+  <script src="/js/report.js"></script>
+  <script src="/js/offline.js"></script>
+  <script src="/js/devstat.js"></script>
+  <script src="/js/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,38 @@
+{
+  "name": "工具箱",
+  "short_name": "工具箱",
+  "description": "定时自动播放指定视频：早 5:30、晚 19:00 与晚 20:00 各播放一遍即停。",
+  "lang": "zh-CN",
+  "start_url": "/ok/",
+  "scope": "/ok/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b0e17",
+  "background_color": "#0b0e17",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-m-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-m-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
