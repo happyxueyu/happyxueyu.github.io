@@ -1,5 +1,6 @@
 {
   "graceMin": 15,
+  "countExtra": { "add": 10, "beforeMin": 3 },
   "notices": [
     { "from": "2026-12-31T05:00:00", "to": "2026-12-31T05:25:00", "text": "本阶段测试今天共修后结束，明天起暂停使用，感谢师兄们大力协助工具测试。", "end": "愿诸位师兄精进不退！" },
     { "from": "2026-12-31T18:00:00", "to": "2026-12-31T18:55:00", "text": "本阶段测试今天共修后结束，明天起暂停使用，感谢师兄们大力协助工具测试。", "end": "愿诸位师兄精进不退！" },
@@ -45,70 +46,6 @@
       "stripBg": "test-media/am-bg.jpg",
       "stripFrom": 1,
       "stripTo": 6,
-      "versions": {
-        "F": {
-          "videos": [
-            "test-media/pf-i0b.mp4",
-            "test-media/pf-s00b.mp4",
-            "test-media/pf-s01b.mp4",
-            "test-media/pf-s02b.mp4",
-            "test-media/pf-s03b.mp4",
-            "test-media/pf-s04b.mp4",
-            "test-media/pf-s05c.mp4",
-            "test-media/pf-e0b.mp4"
-          ],
-          "durationSec": 3576.22,
-          "partDurations": [
-            12.0,
-            600.0,
-            600.0,
-            600.0,
-            600.0,
-            600.0,
-            559.42,
-            4.8
-          ]
-        }
-      }
-    },
-    {
-      "id": "pf",
-      "name": "晚课1",
-      "time": "19:00",
-      "videos": [
-        "test-media/am-i0b.mp4",
-        "test-media/am-s00b.mp4",
-        "test-media/am-s01b.mp4",
-        "test-media/am-s02b.mp4",
-        "test-media/am-s03b.mp4",
-        "test-media/am-s04b.mp4",
-        "test-media/am-s05b.mp4",
-        "test-media/am-e3b.mp4"
-      ],
-      "partDurations": [
-        75.0,
-        601.25,
-        707.42,
-        604.25,
-        707.08,
-        603.42,
-        320.08,
-        119.86
-      ],
-      "rates": [
-        1,
-        1.05,
-        1.05,
-        1.05,
-        1.05,
-        1.05,
-        1.05,
-        1
-      ],
-      "stripBg": "test-media/am-bg.jpg",
-      "stripFrom": 1,
-      "stripTo": 6,
-      "durationSec": 3569.62,
       "versions": {
         "F": {
           "videos": [

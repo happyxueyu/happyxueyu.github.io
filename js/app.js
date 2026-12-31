@@ -18,11 +18,6 @@ const DEFAULT_SCHEDULE = [
     durationSec: 3738.13,
   },
   {
-    id: "pf", name: "晚课1", time: "19:00",
-    videos: ["test-media/am-i0b.mp4"],
-    durationSec: 3738.13,
-  },
-  {
     id: "pm", name: "晚课2", time: "20:00",
     videos: ["test-media/pm-i0b.mp4"],
     durationSec: 7352.8,
@@ -1377,10 +1372,13 @@ function renderSlots() {
     const name = document.createElement("span");
     name.className = "slot-name";
     name.textContent = slot.name;
+    const count = document.createElement("span");
+    count.className = "slot-count";
+    count.textContent = "—";
     const state = document.createElement("span");
     state.className = "slot-state";
     state.textContent = "待播放";
-    row.append(time, name, state);
+    row.append(time, name, count, state);
     slotsEl.appendChild(row);
   }
 }
@@ -1661,6 +1659,9 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       SCHEDULE = cfg.schedule;
       GRACE_MIN = typeof cfg.graceMin === "number" && cfg.graceMin > 0 ? cfg.graceMin : DEFAULT_GRACE_MIN;
       NOTICES = Array.isArray(cfg.notices) ? cfg.notices : []; /* 公告清单（没有这一项就是没有公告） */
+      const ce = cfg.countExtra && typeof cfg.countExtra === "object" ? cfg.countExtra : {}; /* 开播前几分钟起、给每场多写几个人（不写就是开播前 3 分钟、10 个） */
+      if (isFinite(Number(ce.add)) && Number(ce.add) >= 0) EXTRA_N = Math.floor(Number(ce.add));
+      if (isFinite(Number(ce.beforeMin)) && Number(ce.beforeMin) >= 0) EXTRA_BEFORE_MS = Math.floor(Number(ce.beforeMin)) * 60000;
       readVersion(cfg);
       rebuildView();
       initVideoBase(cfg);
@@ -1678,10 +1679,11 @@ fetch(new Request("/config.json", { cache: "no-store" }))
    计数服务只会加、不会减，所以“挪”用次数相减来做：F 用户 = 切到 F − 切回 D，D 用户 = 总人数 − F 用户。
    人人都先算在 D；一进来就选着 F 的设备，记总数的同时记一笔“切到 F”。
    这样每人每场只算一次、算在他当前选的版本上，D + F 永远等于总人数。 */
-/* 记人数的时段（这会儿进来的人算哪一场的）：早课 04:30 起、晚课1 18:00 起，一直到这一场播完（D / F 两版里较长的那一版播完为准）；
-   没写在 COUNT_OPEN 里的场次从前一场播完起算（晚课2 从晚课1 播完起），一直到自己播完。
+/* 记人数的时段（这会儿进来的人算哪一场的）：早课 04:30 起、晚课2 18:00 起，一直到这一场播完（D / F 两版里较长的那一版播完为准）；
+   没写在 COUNT_OPEN 里的场次从前一场播完起算，一直到自己播完。
+   2027-01-01 起没有晚课1 了（config.json 里去掉了），只有早课和晚课2 两场；pf 留在这里，以后要恢复晚课1 的话它还是从 18:00 起记。
    场次时间、各版总长都取自 config.json（没取到就用内置默认）。一律按 counterNow() 算（见下面“时钟”） */
-const COUNT_OPEN = { am: "04:30", pf: "18:00" };
+const COUNT_OPEN = { am: "04:30", pf: "18:00", pm: "18:00" };
 let countWinCache = null; /* 算好的某一天的时段：{ stamp, day, list } */
 function countWindows(day) {
   const dk = dayKey(day);
@@ -1704,53 +1706,19 @@ function countWindows(day) {
   countWinCache = { stamp: countWinStamp, day: dk, list };
   return list;
 }
-/* 看课页面上的数：每场 F 用户和总人数各多显示 10（只是显示；计数服务里、后台页上还是实际的数）。
-   不是一次加上来，而是在一段时间里分几步、每步多少不定，一点一点涨到 10：
-   早课、晚课1 从开课前 10 分钟起、到开播涨满；晚课2 从晚课1 播完（它的记人数时段开始）起、到晚课2 开播涨满，晚课1 还在播的时候晚课2 一个数都不多显示。
-   步子按“日期 + 场次”算出来：每台设备算的都一样，刷新页面也不会变。 */
-const F_EXTRA = 10;
-const F_EXTRA_BEFORE_MS = 10 * 60000;
-const extraCache = {}; /* 日期|场次|场次表的版本 → 步子 [{ t, v }]（t 到这个时刻、v 一共多显示这么多） */
-function extraSteps(sid, day) {
-  const key = dayKey(day) + "|" + sid + "|" + countWinStamp;
-  if (extraCache[key]) return extraCache[key];
-  const s = SCHEDULE.find((x) => x.id === sid);
-  const start = s ? slotDate(s, day).getTime() : NaN;
-  const win = countWindows(day).find((x) => x.id === sid);
-  const from = COUNT_OPEN[sid] ? start - F_EXTRA_BEFORE_MS : (win ? win.start : start - F_EXTRA_BEFORE_MS);
-  let steps = [{ t: from, v: F_EXTRA }];
-  if (isFinite(start) && from < start) {
-    let h = 2166136261; /* 固定的随机序列：按 key 起步 */
-    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-    const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
-    const n = 3 + Math.floor(rnd() * 3); /* 3 ~ 5 步 */
-    const at = [];
-    for (let i = 0; i < n; i++) at.push(0.08 + rnd() * 0.84); /* 每一步落在整段的 8% ~ 92% 之间 */
-    at.sort((a, b) => a - b);
-    const w = [];
-    let sum = 0;
-    for (let i = 0; i < n; i++) { w.push(1 + rnd() * 3); sum += w[i]; }
-    steps = [];
-    let acc = 0;
-    for (let i = 0; i < n; i++) {
-      const v = i === n - 1 ? F_EXTRA : Math.round((acc + w[i]) / sum * F_EXTRA);
-      acc += w[i];
-      if (v > (steps.length ? steps[steps.length - 1].v : 0)) steps.push({ t: from + (start - from) * at[i], v }); /* 每一步都要比上一步多 */
-    }
-    if (!steps.length || steps[steps.length - 1].v !== F_EXTRA) steps.push({ t: start - 1, v: F_EXTRA }); /* 最后一步一定是开播前涨满 10 */
-  }
-  extraCache[key] = steps;
-  return steps;
-}
-/* 这一刻这一场一共多显示多少（0 ~ 10） */
+/* 看课页面上，场次那一行里写着的总人数（“05:30 早课 12人”）：每场只写一个总数，不分 D / F。只是显示；计数服务里、后台页上还是实际的数
+   （切到 F、切回 D 的次数照旧记，后台页用）。下面原来那张“早课：x人，其中D用户x人，F用户x人”的表已经取消。
+   开播前 EXTRA_BEFORE 分钟起，页面给这一场多写 EXTRA_N 个人（config.json 的 countExtra 可以改，不写就是 10 个、开播前 3 分钟）。
+   和原来一样固定多写 10 个：页面上的数减 10 就是实际人数。这一场还没人来也照写（比如“10人”）；还没到开播前那几分钟、又没人来，写“—” */
+let EXTRA_N = 10;
+let EXTRA_BEFORE_MS = 3 * 60000;
+/* 这一刻这一场多写几个（到了开播前 EXTRA_BEFORE 分钟就是 EXTRA_N，之前是 0） */
 function countExtraNow(sid, now) {
-  const steps = extraSteps(sid, now);
-  const t = now.getTime();
-  let v = 0;
-  for (const st of steps) { if (t < st.t) break; v = st.v; }
-  return v;
+  const s = SCHEDULE.find((x) => x.id === sid);
+  if (!s || !EXTRA_N) return 0;
+  return now.getTime() >= slotDate(s, now).getTime() - EXTRA_BEFORE_MS ? EXTRA_N : 0;
 }
-let countsLoaded = false; /* 三场的数读到过一次了。这以前不显示多出来的数、人数那块也不露出来（以前刷新页面会先闪一下 10 / 0 / 10，过一会儿才出来真的数） */
+let countsLoaded = false; /* 各场的数读到过一次了。这以前都写“—”、多写的也算 0（不然刷新页面会先闪一下多写的那几个，过一会儿才出来真的数） */
 /* 时钟：记人数按网站服务器的时间算。个别设备的时钟快了 / 慢了 / 时区不对（见过时钟快半个多小时的：晚课1 还在播，就被记到晚课2 里），
    所以打开页面时问一次服务器的时间（本站上的一个小请求，回应头里带着服务器的时间），和本机差 2 分钟以上就按服务器的算；
    问不到、或者 4 秒内没答上来，就照旧按本机时间。只用来记人数和画表，播放还是按本机时间 */
@@ -1777,7 +1745,6 @@ function askClock() {
 }
 const ABACUS = "https://abacus.jasoncameron.dev";
 const ABACUS_NS = "jjq-toolbox-shouyueliang";
-const counterEl = document.getElementById("visit-count");
 const lastCounts = {}; /* 各个键最近一次读到的数：读不到时沿用它，不显示成 0 */
 const pendingHits = {}; /* 已经先加在页面上、计数服务那边还没对上的笔数（按键） */
 const BASE_VERSION = "D"; /* 人人都先算在这一版；另一版的用户 = 切过去 − 切回来 */
@@ -1868,7 +1835,7 @@ function bumpCount(key, n) {
 /* 读一遍（scope 见 planKeys）。正在读的时候又来了请求：读完再补一次，不叠着读。
    服务刚拒过：到它说的时刻再读，接着读没读到的键 */
 async function refreshCounts(scope) {
-  if (!counterEl) return;
+  if (!slotsEl) return;
   const keys = planKeys(scope || "full");
   if (!keys.length) return;
   if (Date.now() < limitedUntil) { limitRetryKeys = unionKeys(limitRetryKeys, keys); scheduleLimitRetry(); return; }
@@ -1911,62 +1878,33 @@ function scheduleLimitRetry() {
   }, Math.max(500, limitedUntil - Date.now() + 500) + Math.random() * 2000); /* 多错开 0 ~ 2 秒：同一个网络下的几台手机别挤在同一刻再读 */
 }
 
-/* 按记住的数把三行画出来（不读）：每场一行“早课：12人，其中D用户10人，F用户2人”。
-   多显示的数（countExtraNow）加在 F 用户上，总人数跟着多；这一场还没人来、但已经在涨了，就显示 涨到的数 / 0 / 涨到的数。
-   三场的数还没读到过（countsLoaded 为假）时多显示的算 0，人数那块也不露出来。
-   三行是同一张格子（css 里 #visit-count 是 grid、每行 display: contents），各段文字、各个数上下对齐 */
+/* 把每场的数写进场次那一行（不读）：这一场的总人数 + 开播前多写的几个。这一场今天还没人来、也还没到多写的时候，写“—”。
+   两场的数还没读到过一次（countsLoaded 为假）时都写“—”、多写的也算 0（刷新页面不会先闪一下别的数） */
 function renderCounts() {
-  if (!counterEl) return;
   const day = counterNow();
   countDay = dayKey(day);
-  const live = countWindowAt(day);
-  const mk = (text, cls) => { const c = document.createElement("span"); if (cls) c.className = cls; c.textContent = text; return c; };
-  const num = (v) => { const b = document.createElement("b"); b.className = "cnt"; b.textContent = v; return b; };
-  if (countsLoaded) counterEl.hidden = false;
-  counterEl.textContent = "";
   for (const w of countWindows(day)) {
-    const row = document.createElement("div");
-    row.className = "u-row";
-    const name = mk("", "u-name");
-    if (live && live.id === w.id) { row.classList.add("live-row"); const dot = document.createElement("span"); dot.className = "live-dot"; name.appendChild(dot); }
-    name.appendChild(document.createTextNode(windowName(w) + "："));
-    row.appendChild(name);
+    const cell = slotsEl.querySelector(`.slot[data-id="${w.id}"] .slot-count`);
+    if (!cell) continue;
     const kTotal = counterKey(w, day);
-    const extra = countsLoaded && OTHER_VERSIONS().length > 0 ? countExtraNow(w.id, day) : 0;
-    if (lastCounts[kTotal] == null && !(pendingHits[kTotal] > 0) && !extra) {
-      row.appendChild(num("—")); /* 这一场今天还没人来（多显示的数也还是 0） */
-    } else {
-      let total = countValue(kTotal);
-      const toBase = countValue(counterKey(w, day, BASE_VERSION));
-      const users = {};
-      let sum = 0;
-      for (const v of OTHER_VERSIONS()) {
-        const u = Math.max(0, Math.min(total, countValue(counterKey(w, day, v)) - toBase)); /* 来了人、但还没人切过去：就是 0 */
-        users[v] = u;
-        sum += u;
-      }
-      users[BASE_VERSION] = Math.max(0, total - sum);
-      if (extra) { total += extra; users[OTHER_VERSIONS().indexOf("F") >= 0 ? "F" : OTHER_VERSIONS()[0]] += extra; } /* 多显示的数加在 F 用户上，总人数跟着多 */
-      row.appendChild(num(total));
-      [BASE_VERSION].concat(OTHER_VERSIONS()).forEach((v, i) => {
-        row.appendChild(mk(i ? `人，${v}用户` : `人，其中${v}用户`));
-        row.appendChild(num(users[v]));
-      });
-      row.appendChild(mk("人"));
-    }
-    counterEl.appendChild(row);
+    const extra = countsLoaded ? countExtraNow(w.id, day) : 0;
+    let text = "—";
+    if (lastCounts[kTotal] != null || pendingHits[kTotal] > 0) text = countValue(kTotal) + extra + "人";
+    else if (extra) text = extra + "人"; /* 还没人来、已经到了多写的时候 */
+    if (cell.textContent !== text) cell.textContent = text;
+    cell.classList.toggle("nodata", text === "—");
   }
 }
 
 let lastCountTick = 0;
 let lastFullTick = 0;
-let lastExtra = null; /* 上一次看的时候三场各多显示多少：一变就把表重画一遍 */
+let lastExtra = null; /* 上一次看的时候各场多写几个：一变（到了开播前那几分钟）就当场重写一遍，不用等下一次读取 */
 function counterTick() {
   const now = counterNow();
   const day = dayKey(now);
-  if (countDay && day !== countDay) { countDay = day; lastCountTick = 0; countsLoaded = false; renderCounts(); } /* 过了零点：表先当场变回“—”，下面的读取用新一天的键 */
+  if (countDay && day !== countDay) { countDay = day; lastCountTick = 0; countsLoaded = false; renderCounts(); } /* 过了零点：人数先当场变回“—”，下面的读取用新一天的键 */
   const extra = countWindows(now).map((x) => countExtraNow(x.id, now)).join(",");
-  if (lastExtra !== null && extra !== lastExtra) renderCounts(); /* 多显示的数刚涨了一步：当场出现（不用等下一次读取） */
+  if (extra !== lastExtra) renderCounts(); /* 到了开播前那几分钟：多写的那几个当场出现 */
   lastExtra = extra;
   const w = versionReady ? countWindowAt(now) : null; /* 版本还没定下来先不记（定下来后下一秒照常记） */
   /* 服务器的时间还没问过（clockReady）先不记；本机上一场还没放完（比统一进度慢了几拍）而下一场的记人数时段已经到了，也先不记，等放完再记到下一场 */

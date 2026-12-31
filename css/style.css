@@ -309,7 +309,19 @@ a:hover { text-decoration: underline; }
   color: var(--accent-2);
   min-width: 44px;
 }
-.slot-name { flex: 1; }
+.slot-name { flex: 0 1 auto; }
+/* 人数：紧跟在场次名字后面（“05:30 早课 12人”），只写一个总数；还没人写“—”，颜色淡一点 */
+.slot-count {
+  flex: none;
+  min-width: 3.2em;
+  margin-right: auto;
+  text-align: left;
+  font-weight: 700;
+  color: var(--accent-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.slot-count.nodata { color: var(--muted); font-weight: 500; }
 .slot-state {
   font-size: 11px;
   line-height: 17px;
@@ -325,7 +337,7 @@ a:hover { text-decoration: underline; }
 /* 播放中：红底标签（和播放器右上角"播放中"一个颜色） */
 .slot-live .slot-state { color: #fff; background: rgba(255, 77, 109, 0.85); border-color: transparent; }
 /* 已播完：整行淡一点 */
-.slot-done .slot-time, .slot-done .slot-name { opacity: 0.55; }
+.slot-done .slot-time, .slot-done .slot-name, .slot-done .slot-count { opacity: 0.55; }
 
 .hint { margin-top: 12px; font-size: 13px; color: var(--muted); }
 .hint.muted { font-size: 12px; margin-top: 6px; }

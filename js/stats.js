@@ -33,7 +33,10 @@
   ];
   const allSessions = () => (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS);
   const sessions = () => allSessions().filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id }));
-  const sesName = (id) => { const s = sessions().find((x) => x.id === id); return s ? s.name : "—"; };
+  /* 播放计划里已经取消的场次（2027-01-01 起没有晚课1 了）：以前的记录里还有它，名字照旧写得出来，有数据的日子照旧列出来 */
+  const OLD_SESSIONS = [{ id: "pf", name: "晚课1" }];
+  const oldSessions = () => OLD_SESSIONS.filter((o) => !sessions().some((s) => s.id === o.id));
+  const sesName = (id) => { const s = sessions().find((x) => x.id === id); return s ? s.name : ((oldSessions().find((x) => x.id === id) || {}).name || "—"); };
   const UNIT = 2e7;
   const LIMIT_GB = 100; /* GitHub Pages 每月流量的软限制 */
   const CLOUD_YUAN_PER_GB = 0.5; /* 腾讯云的外网下行流量单价 */
@@ -863,7 +866,7 @@
 
   function fillSessions() {
     const sel = $("q-ses");
-    const list = sessions();
+    const list = sessions().concat(oldSessions()); /* 计划里已经取消、以前的记录里还有的场次也列出来，好按它筛 */
     const ids = list.map((s) => s.id);
     if (Array.from(sel.options).slice(1).map((o) => o.value).join() === ids.join()) return;
     const cur = q.ses;
@@ -1041,9 +1044,11 @@
   let qSorted = []; /* 当前列表排好序的全部行（导出用） */
 
   function queryDaily(days, stats, list) {
-    const all = sessions();
-    const ses = q.ses ? all.filter((s) => s.id === q.ses) : all;
     const rows = days.map((d) => dailyRecs.get(d)).filter((r) => r && !r.empty).map((r) => ({ day: r.day, v: r.visits || {}, j: r.joined || {}, e: r.ended || {}, f: r.toF || {}, d: r.toD || {} }));
+    /* 计划里已经取消的场次（比如晚课1）：这段时间的记录里有它的数、或者就是按它筛的，才列出来 */
+    const old = oldSessions().filter((o) => q.ses === o.id || rows.some((r) => [r.v, r.j, r.e].some((m) => or0(m[o.id]) > 0)));
+    const all = sessions().concat(old);
+    const ses = q.ses ? all.filter((s) => s.id === q.ses) : all;
     const add = (f) => rows.reduce((a, r) => a + ses.reduce((b, s) => b + or0(f(r)[s.id]), 0), 0);
     /* 某场在一段时间里的 [D 用户, F 用户]：这天在有版本切换之前 = 人人都是 D；之后的日子两项没读全就是 null（不拿一部分冒充全部） */
     const verSum = (sid) => {
@@ -1195,7 +1200,7 @@
     return out;
   }
   /* 场次的名字：播放计划里有的用名字；计划里已经没有的（比如以前放过的场次）就直接写编号 */
-  const sesLabel = (sid) => (sessions().some((s) => s.id === sid) ? sesName(sid) : sid);
+  const sesLabel = (sid) => (sessions().some((s) => s.id === sid) || oldSessions().some((o) => o.id === sid) ? sesName(sid) : sid);
   const DEV_KEYS = ["id", "first", "last", "t", "o", "b", "p", "ci", "i", "n", "s", "v", "st", "pre", "preN", "preT", "why", "spd"];
   /* 一场里的一行 = 哪一天、哪一场、这场里的情况（几点进来、看了多久……），再加上这台设备的属性（类型、地区、预存……） */
   function sessionRows(days, now) {
@@ -1225,7 +1230,8 @@
       });
     });
     const order = sessions().map((s) => s.id);
-    const rank = (sid) => { const i = order.indexOf(sid); return i < 0 ? 99 : i; };
+    /* 计划里已经取消的场次（比如晚课1）排在头两场中间（以前它就在早课和晚课2 之间） */
+    const rank = (sid) => { const i = order.indexOf(sid); if (i >= 0) return i; return OLD_SESSIONS.some((o) => o.id === sid) ? 0.5 : 99; };
     return out.sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0) || rank(x.sid) - rank(y.sid) || (x.f || 0) - (y.f || 0));
   }
   /* 这一台在这一场的结果。上报约一分钟一次，所以"还在看"的界线是两三分钟 */

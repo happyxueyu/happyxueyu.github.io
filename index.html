@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="工具箱：定时自动播放指定视频，早 5:30、晚 19:00 与晚 20:00 各播放一遍。">
+  <meta name="description" content="工具箱：定时自动播放指定视频，早 5:30、晚 20:00 各播放一遍。">
   <title>工具箱</title>
   <script>
     /* 首页专用（/ok/ 那份页面没有这一段）：2027-01-01 起首页停用，整个页面只写一句“本阶段测试已结束”
@@ -92,8 +92,6 @@
     <!-- 一键添加到手机桌面（安卓支持一键；iOS/微信显示操作指引） -->
     <button id="install-btn" hidden>📲 添加至手机桌面</button>
 
-    <!-- 工具使用（各场的总人数、其中 D 用户、F 用户；实时），由 js/app.js 画成三行 -->
-    <div id="visit-count" hidden></div>
     <div class="hints">
       <div class="hint muted" id="wake-hint"></div>
       <div class="hint muted" id="offline-hint" hidden></div>
