@@ -1670,6 +1670,7 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       const ce = cfg.countExtra && typeof cfg.countExtra === "object" ? cfg.countExtra : {}; /* 清单里写了才多写：开播前几分钟起、给每场多写几个人 */
       if (isFinite(Number(ce.add)) && Number(ce.add) >= 0) EXTRA_N = Math.floor(Number(ce.add));
       if (isFinite(Number(ce.beforeMin)) && Number(ce.beforeMin) >= 0) EXTRA_BEFORE_MS = Math.floor(Number(ce.beforeMin)) * 60000;
+      if (isFinite(Number(cfg.countShowMax)) && Number(cfg.countShowMax) >= 0) COUNT_SHOW_MAX = Math.floor(Number(cfg.countShowMax)); /* 页面上写的数不超过多少（不写就是 20；写 0 就是照实写） */
       readVersion(cfg);
       rebuildView();
       initVideoBase(cfg);
@@ -1725,6 +1726,16 @@ function countExtraNow(sid, now) {
   const s = SCHEDULE.find((x) => x.id === sid);
   if (!s || !EXTRA_N) return 0;
   return now.getTime() >= slotDate(s, now).getTime() - EXTRA_BEFORE_MS ? EXTRA_N : 0;
+}
+/* 场次那一行里的数怎么写（2027-01-01 起）：不超过 COUNT_SHOW_MAX（20）就照实写；超过了就除以 2 写、后面加一个“*”（37 人 → “18人*”）；
+   除以 2 还超过就再除以 2（也就是除以 4）、加两个“*”（67 人 → “16人**”），以此类推（8、16 …），小数一律去掉——页面上写的数永远不超过 20，
+   数着 * 有几个就知道实际是 2 倍、4 倍、8 倍……。只是显示：计数服务里、后台页上、每天保存的记录里都还是实际的数。
+   config.json 里写 countShowMax 可以改这个 20（写 0 就是不除、照实写） */
+let COUNT_SHOW_MAX = 20;
+function countShowText(n) {
+  let k = 0;
+  while (COUNT_SHOW_MAX > 0 && Math.floor(n / Math.pow(2, k)) > COUNT_SHOW_MAX) k += 1;
+  return Math.floor(n / Math.pow(2, k)) + "人" + "*".repeat(k);
 }
 let countsLoaded = false; /* 各场的数读到过一次了。这以前都写“—”、多写的也算 0（不然刷新页面会先闪一下多写的那几个，过一会儿才出来真的数） */
 /* 时钟：记人数按网站服务器的时间算。个别设备的时钟快了 / 慢了 / 时区不对（见过时钟快半个多小时的：晚课1 还在播，就被记到晚课2 里），
@@ -1887,7 +1898,8 @@ function scheduleLimitRetry() {
 }
 
 /* 把每场的数写进场次那一行（不读）：这一场的总人数 + 开播前多写的几个。这一场今天还没人来、也还没到多写的时候，写“—”。
-   两场的数还没读到过一次（countsLoaded 为假）时都写“—”、多写的也算 0（刷新页面不会先闪一下别的数） */
+   两场的数还没读到过一次（countsLoaded 为假）时都写“—”、多写的也算 0（刷新页面不会先闪一下别的数）。
+   数怎么写见 countShowText：不超过 20 照实写，超过就除以 2、4 … 并加 * */
 function renderCounts() {
   const day = counterNow();
   countDay = dayKey(day);
@@ -1897,8 +1909,8 @@ function renderCounts() {
     const kTotal = counterKey(w, day);
     const extra = countsLoaded ? countExtraNow(w.id, day) : 0;
     let text = "—";
-    if (lastCounts[kTotal] != null || pendingHits[kTotal] > 0) text = countValue(kTotal) + extra + "人";
-    else if (extra) text = extra + "人"; /* 还没人来、已经到了多写的时候 */
+    if (lastCounts[kTotal] != null || pendingHits[kTotal] > 0) text = countShowText(countValue(kTotal) + extra);
+    else if (extra) text = countShowText(extra); /* 还没人来、已经到了多写的时候 */
     if (cell.textContent !== text) cell.textContent = text;
     cell.classList.toggle("nodata", text === "—");
   }
