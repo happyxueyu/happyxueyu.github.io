@@ -60,6 +60,11 @@
   const SLOW_EVERY = 6;      /* 变化慢的项（今日用过各线路的设备、存好完整视频、预存受阻）：每 6 轮读一遍 */
   const FIRST_DAY = "2026-12-15"; /* 访问人数最早从这一天开始有记录 */
   const FIRST_VER_DAY = "2026-12-27"; /* 播放页的“D 版 / F 版”切换从这一天开始有；之前的日子人人都是 D 用户 */
+  /* 老地址（首页停用以后还来打开首页的设备）：首页从 FIRST_HOME_DAY 起为它记两个数——<日期>-home（到访：一台设备一天只记一次）、
+     p-<日期>-home（打开次数）。和场次的数分开，不算进场次的合计里。云端程序不读这两个数：后台页自己读、只存在本机（和“其中 D / F 用户”两项一样的做法） */
+  const HOME = { id: "home", name: "老地址（首页）" };
+  const FIRST_HOME_DAY = "2027-01-01"; /* 首页 2027-01-01 起停用；这一项是当天晚上发布的，发布以后打开过的也补读 */
+  const homeKeys = (day) => [`${day}-${HOME.id}`, `p-${day}-${HOME.id}`];
   const MAX_LIST = 3000;     /* 列表最多画这么多行（导出的表格里始终是全部） */
 
   /* ---------- 时间工具 ---------- */
@@ -241,6 +246,8 @@
     ["toF", "toD"].forEach((f) => { Object.keys(part[f]).forEach((k) => { if (part[f][k] == null) delete part[f][k]; }); });
     return part;
   };
+  /* 老地址的两个数读出来的一组：没读到的不放进去（留着原来存的），两个都读到才算读全（homeOk） */
+  const homePart = (v) => ({ home: typeof v[0] === "number" ? v[0] : null, homeOpens: typeof v[1] === "number" ? v[1] : null, homeOk: v.every((x) => typeof x === "number") });
   const status = (id, text) => { const n = $(id); if (n) n.textContent = text; };
   function h3(parent, text) { parent.appendChild(el("div", text, "h3")); }
   function note(parent, text) { parent.appendChild(el("div", text, "note")); }
@@ -373,8 +380,8 @@
     if (first) status("now-status", "读取中…");
     const cur5 = new Date(Math.floor(t.getTime() / 300000) * 300000); /* 当前 5 分钟格的起点 */
     const prev5 = new Date(cur5.getTime() - 5 * 60000);
-    /* 第一批：正在看（6 项，每轮）；到访、事件（13 项，隔一轮） */
-    const [hb, visitsN, joinedN, endedN, eventsN, toFN, toDN] = await Promise.all([
+    /* 第一批：正在看（6 项，每轮）；到访、事件（13 项，隔一轮）；老地址（2 项，隔一轮） */
+    const [hb, visitsN, joinedN, endedN, eventsN, toFN, toDN, homeN] = await Promise.all([
       total(getAll([1, 2, 3, 4, 5, 6].map((i) => hbKey(i * 60000)))),
       full ? getAll(ses.map((s) => `${d}-${s.id}`)) : keep.visits,
       full ? getAll(ses.map((s) => `j-${d}-${s.id}`)) : keep.joined,
@@ -382,9 +389,12 @@
       full ? getAll(EVENTS.map(([k]) => `x-${d}-${k}`)) : keep.events,
       full ? getAll(ses.map((s) => `${d}-${s.id}-toF`)) : keep.toF, /* 切到 F 版的次数 */
       full ? getAll(ses.map((s) => `${d}-${s.id}-toD`)) : keep.toD, /* 切回 D 版的次数 */
+      full ? getAll(homeKeys(d)) : keep.home, /* 老地址：今天到访的设备数、打开次数 */
     ]);
     const visits = full ? visitsN : keep.visits, joined = full ? joinedN : keep.joined, ended = full ? endedN : keep.ended, events = full ? eventsN : keep.events;
     const toF = full ? toFN : keep.toF, toD = full ? toDN : keep.toD;
+    if (full) keep.home = homeN;
+    const home = keep.home || [null, null];
     keep.visits = visits; keep.joined = joined; keep.ended = ended; keep.events = events; keep.toF = toF; keep.toD = toD;
     $("now-watching").textContent = hb === null ? "—" : String(Math.max(0, Math.round(hb / 3)));
     const vbox = $("now-visits");
@@ -397,6 +407,8 @@
       ["加入播放（台）", ...joined.map(na)],
       ["播完（台）", ...ended.map(na)],
     ]);
+    /* 老地址：首页停用以后还来打开首页的设备（不算在上面各场里） */
+    vbox.appendChild(el("div", `${HOME.name}：今天打开过 ${na(home[0])} 台（打开 ${na(home[1])} 次）`, "note home-line"));
     const ebox = $("now-events");
     ebox.textContent = "";
     minis(ebox, EVENTS.map(([, label, extra], i) => [label, na(events[i]), extra]));
@@ -428,6 +440,8 @@
       events: byId(events, EVENTS), srcDay: byId(keep.srcDay, SOURCES),
       storedAll: keep.storedAll, blocked: byId(keep.blocked, BLOCKED),
       final: false, verOk: false, empty: !sum(visits) && !sum(joined) && !sum(ended) && [...visits, ...joined, ...ended].every((v) => typeof v === "number"),
+      /* 老地址那两个数隔一轮才读：这一轮读到了才写 */
+      ...(full ? { home: home[0], homeOpens: home[1], homeOk: home.every((x) => typeof x === "number") } : {}),
     });
     if (apiKey) renderSavedLine(); /* 今天这份刚存好："已保存"那一行马上更新（数里就多了今天） */
   }
@@ -609,10 +623,10 @@
   /* 存（或更新）某一天的访问人数；这次没读到的项保留上次的 */
   async function putDaily(day, part) {
     const old = dailyRecs.get(day) || {};
-    const rec = { day, at: Date.now(), visits: {}, joined: {}, ended: {}, toF: {}, toD: {}, events: {}, srcDay: {}, blocked: {}, storedAll: null, pageOpens: null, final: false, empty: false, verOk: false };
+    const rec = { day, at: Date.now(), visits: {}, joined: {}, ended: {}, toF: {}, toD: {}, events: {}, srcDay: {}, blocked: {}, storedAll: null, pageOpens: null, home: null, homeOpens: null, final: false, empty: false, verOk: false, homeOk: false };
     ["visits", "joined", "ended", "toF", "toD", "events", "srcDay", "blocked"].forEach((f) => { rec[f] = Object.assign({}, old[f] || {}, part[f] || {}); });
-    ["storedAll", "pageOpens"].forEach((f) => { if (part[f] != null) rec[f] = part[f]; else if (old[f] != null) rec[f] = old[f]; });
-    ["final", "empty", "verOk"].forEach((f) => { rec[f] = part[f] != null ? !!part[f] : !!old[f]; });
+    ["storedAll", "pageOpens", "home", "homeOpens"].forEach((f) => { if (part[f] != null) rec[f] = part[f]; else if (old[f] != null) rec[f] = old[f]; });
+    ["final", "empty", "verOk", "homeOk"].forEach((f) => { rec[f] = part[f] != null ? !!part[f] : !!old[f]; });
     rec.at = Date.now();
     dailyRecs.set(day, rec);
     await store.put(Object.assign({ k: "v:" + day }, rec));
@@ -640,15 +654,30 @@
       if (!r || typeof r.day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(r.day)) continue;
       const old = dailyRecs.get(r.day);
       const rec = { k: "v:" + r.day, day: r.day, at: Date.now(), visits: numMap(r.visits), joined: numMap(r.joined), ended: numMap(r.ended), events: numMap(r.events), srcDay: numMap(r.srcDay), blocked: numMap(r.blocked),
-        /* 其中 D / F 用户云端程序不存：留着本机原来那两项 */
+        /* 其中 D / F 用户、老地址那两个数云端程序不存：留着本机原来那几项 */
         toF: Object.assign({}, (old && old.toF) || {}, numMap(r.toF)), toD: Object.assign({}, (old && old.toD) || {}, numMap(r.toD)), verOk: !!(old && old.verOk),
+        home: old && typeof old.home === "number" ? old.home : null, homeOpens: old && typeof old.homeOpens === "number" ? old.homeOpens : null, homeOk: !!(old && old.homeOk),
         storedAll: typeof r.storedAll === "number" ? r.storedAll : null, pageOpens: typeof r.pageOpens === "number" ? r.pageOpens : null, final: !!r.final, empty: !!r.empty };
       if (!betterRec(rec, old)) continue;
       dailyRecs.set(r.day, rec);
       await store.put(rec);
       n += 1;
     }
-    return n;
+      return n;
+  }
+
+  /* 老地址的两个数（云端程序不读）：from 到 to 这些日子里已经存定（或有数据）而这两项还没读的，在本机补读一遍（一轮最多 3 天，每天 2 个键）。返回有没有改动 */
+  async function backfillHome(from, to) {
+    let changed = false;
+    const homeDays = eachDay(from, to).filter((day) => { const r = dailyRecs.get(day); return r && !r.empty && !r.homeOk; }).reverse().slice(0, 3);
+    for (const day of homeDays) {
+      const v = await getAll(homeKeys(day), true);
+      const rec = dailyRecs.get(day);
+      const rec2 = await putDaily(day, homePart(v));
+      if (JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
+      await sleep(60);
+    }
+    return changed;
   }
 
   /* 补存访问人数。先看云端：一次请求就能取回一段日子（换电脑、清了浏览器数据也丢不了）；
@@ -753,6 +782,8 @@
         if (JSON.stringify(rec) !== JSON.stringify(rec2)) changed = true;
         await sleep(60);
       }
+      /* 老地址的两个数云端程序也不读：开始记老地址这一天起、已经存定（或有数据）而这两项还没读的日子，在本机补读一遍 */
+      if (await backfillHome(FIRST_HOME_DAY, yesterday)) changed = true;
       lastSync = Date.now();
     } finally {
       dailyBusy = false;
@@ -863,6 +894,7 @@
   let qTimer = 0;
   window.__jq = { last: null, csv: "" }; /* 诊断 / 测试用 */
   const queueQuery = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { if (!$("tab-query").hidden) runQuery(); }, 800); };
+  window.__jq.backfillHome = (from, to) => backfillHome(from, to).then((c) => { if (c) queueQuery(); return c; }); /* 测试用：给一段日子补读老地址的两个数 */
 
   function fillSessions() {
     const sel = $("q-ses");
@@ -1044,7 +1076,7 @@
   let qSorted = []; /* 当前列表排好序的全部行（导出用） */
 
   function queryDaily(days, stats, list) {
-    const rows = days.map((d) => dailyRecs.get(d)).filter((r) => r && !r.empty).map((r) => ({ day: r.day, v: r.visits || {}, j: r.joined || {}, e: r.ended || {}, f: r.toF || {}, d: r.toD || {} }));
+    const rows = days.map((d) => dailyRecs.get(d)).filter((r) => r && !r.empty).map((r) => ({ day: r.day, v: r.visits || {}, j: r.joined || {}, e: r.ended || {}, f: r.toF || {}, d: r.toD || {}, h: num(r.home), ho: num(r.homeOpens) }));
     /* 计划里已经取消的场次（比如晚课1）：这段时间的记录里有它的数、或者就是按它筛的，才列出来 */
     const old = oldSessions().filter((o) => q.ses === o.id || rows.some((r) => [r.v, r.j, r.e].some((m) => or0(m[o.id]) > 0)));
     const all = sessions().concat(old);
@@ -1079,7 +1111,12 @@
         return [s.name, fmtInt(v), x ? fmtInt(x[0]) : "—", x ? fmtInt(x[1]) : "—", fmtInt(j), fmtInt(e), j ? pct(e / j) : "—"];
       });
       const td = all.reduce((a, s) => { const x = verSum(s.id); return x == null ? null : a + x[0]; }, 0), tf = all.reduce((a, s) => { const x = verSum(s.id); return x == null ? null : a + x[1]; }, 0);
-      table(stats, ["场次", "到访", "其中 D 用户", "其中 F 用户", "加入播放", "播完", "播完率"], t.concat([["合计", fmtInt(tv), td == null ? "—" : fmtInt(td), tf == null ? "—" : fmtInt(tf), fmtInt(tj), fmtInt(te), tj ? pct(te / tj) : "—"]]));
+      /* 老地址：只有“到访”一个数（这段日子里有数的那几天加起来），不是场次、不进合计 */
+      const hv = rows.reduce((a, r) => a + or0(r.h), 0), hn = rows.filter((r) => r.h != null).length;
+      table(stats, ["场次", "到访", "其中 D 用户", "其中 F 用户", "加入播放", "播完", "播完率"], t.concat([
+        ["合计", fmtInt(tv), td == null ? "—" : fmtInt(td), tf == null ? "—" : fmtInt(tf), fmtInt(tj), fmtInt(te), tj ? pct(te / tj) : "—"],
+        [HOME.name, hn ? fmtInt(hv) : "—", "—", "—", "—", "—", "—"],
+      ]));
     }
     const cols = [
       { t: "日期", raw: (r) => r.day, cell: (r) => r.day },
@@ -1092,6 +1129,9 @@
       { t: "当日到访", raw: (r) => all.reduce((a, s) => a + or0(r.v[s.id]), 0), cell: (r) => String(all.reduce((a, s) => a + or0(r.v[s.id]), 0)) },
       { t: "当日加入播放", raw: (r) => all.reduce((a, s) => a + or0(r.j[s.id]), 0), cell: (r) => String(all.reduce((a, s) => a + or0(r.j[s.id]), 0)) },
       { t: "当日播完", raw: (r) => all.reduce((a, s) => a + or0(r.e[s.id]), 0), cell: (r) => String(all.reduce((a, s) => a + or0(r.e[s.id]), 0)) },
+      /* 老地址（首页停用以后还来打开首页的设备）：不算在“当日到访”里 */
+      { t: HOME.name + " 到访", raw: (r) => r.h, cell: (r) => na(r.h) },
+      { t: HOME.name + " 打开", raw: (r) => r.ho, cell: (r) => na(r.ho) },
     ];
     qCols = cols;
     $("q-count").textContent = `共 ${rows.length} 天`;

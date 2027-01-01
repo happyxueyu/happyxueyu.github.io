@@ -1539,7 +1539,8 @@ function tick() {
   applyEnded(endedNow()); /* 首页停用：到点当场换成结束画面（页面开着过了零点也一样） */
   if (!playing && !isEnded) checkSchedule();
   updateUI();
-  if (!isEnded) counterTick(); /* 停用以后不再记人数、不再读数 */
+  if (isEnded) homeVisitTick(); /* 首页停用中：场次的数不记也不读，只记“老地址今天来过这台设备”（见 homeVisitTick） */
+  else counterTick();
   if (++swTick % 5 === 0) swTryReload(); /* 有新版在等：每 5 秒看一次，是不是到了安全的时候 */
 }
 
@@ -1929,6 +1930,22 @@ function counterTick() {
     if (full) lastFullTick = Date.now();
     refreshCounts(full ? "full" : "live");
   }
+}
+/* 首页停用以后（2027-01-01 起）：场次的数一个不记，只记“老地址今天来过这台设备”——单独的键 <日期>-home，一台设备一天只记一次
+   （本机存记号 jjq_home_<日期>，和记人数一个做法：先存记号再发）；每次打开页面再记一次打开次数（p-<日期>-home）。
+   日期按服务器时间算（问到了才记）。后台页自己读这两个数（实时情况、访问人数里“老地址”那一行），云端接收程序不读。
+   同一天里每个页面最多发一次：本机存储用不了（记号存不住）也不会一秒一发 */
+let homeDay = ""; /* 这个页面已经为哪一天发过 */
+function homeVisitTick() {
+  if (!clockReady) return;
+  const day = dayKey(counterNow());
+  if (day === homeDay) return;
+  const flag = "jjq_home_" + day;
+  let counted = false;
+  try { counted = localStorage.getItem(flag) === "1"; } catch (e) { /* 忽略 */ }
+  if (!counted) { try { localStorage.setItem(flag, "1"); } catch (e) { /* 忽略 */ } }
+  homeDay = day;
+  if (window.JJQReport) JJQReport.oldAddress(day, !counted);
 }
 /* 切换版本时：正处在某一场的时段里，就记一笔“切到这一版”；页面上的数当场挪过去，1.5 秒后把这一场切换的两个数读回来核对 */
 function countVersionSwitch() {

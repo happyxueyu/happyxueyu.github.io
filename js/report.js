@@ -130,6 +130,9 @@ window.JJQReport = (function () {
     pending() { return pending.map((p) => p.key); },
     /* 页面被打开（今天来过的设备/次数） */
     page() { try { once(`p-${day()}`); } catch (e) { /* 忽略 */ } },
+    /* 老地址（首页停用以后）：first = 这台设备今天头一回来 → <日期>-home（一天只记一次，页面那边看本机的记号）；
+       每打开一次页面再记一次 p-<日期>-home。日期由页面按服务器时间算好传进来。和场次的键分开，不会混进场次人数里 */
+    oldAddress(day, first) { try { if (!day) return; if (first) send(`${day}-home`); once(`p-${day}-home`); } catch (e) { /* 忽略 */ } },
     joined(slot) { try { if (slot) once(`j-${day()}-${slot}`); } catch (e) { /* 忽略 */ } },
     finished(slot) { try { if (slot) once(`e-${day()}-${slot}`); } catch (e) { /* 忽略 */ } },
     /* 播放中心跳：后台页用"最近几分钟有心跳的次数"估算正在观看的设备数 */
