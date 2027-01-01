@@ -38,7 +38,7 @@
   filter: blur(26px) saturate(1.3) brightness(0.9);
 }
 #a-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* 会动的背景（test-media/audio-bg-anim.webp：40 帧、2 秒一轮）盖在静态图上面，加载好了才淡入。
+/* 会动的背景（test-media/audio-bg-anim.webp：40 帧、2 秒一轮；2027-01-02 换成和测试页 /next/ 同一版——菩萨横向拉宽、云海不动、光取原动图每一帧的，一亮一暗，字下面没有分界线）盖在静态图上面，加载好了才淡入。
    加载之前、取不到、或者这台设备不认这种图：看到的都还是底下那张静态图 */
 #a-bg-anim {
   position: absolute;

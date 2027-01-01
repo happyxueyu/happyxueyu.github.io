@@ -682,7 +682,7 @@ const LUNAR = [
     const go = () => {
       el.addEventListener("load", () => { if (el.naturalWidth > 0) screen.classList.add("is-anim"); }, { once: true });
       el.addEventListener("error", () => { el.style.display = "none"; }, { once: true });
-      el.src = "test-media/audio-bg-anim.webp";
+      el.src = "test-media/audio-bg-anim.webp?v=2";   /* 2027-01-02 换了这版（和测试页 /next/ 同一张）：换个号，离线缓存里存过的旧版不会被拿出来 */
     };
     /* 等 load 之后再过 0.8 秒：先让页面、列表、音频预加载起步 */
     if (document.readyState === "complete") setTimeout(go, 800);
