@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- 新播放方式测试页：只用声音文件，画面全部由页面画。跟正式播放页（/ok/）没有任何关系，这里只是给手机上试看。
+     ?play=am&t=600  一进来就装早课、跳到第 600 秒
+     ?auto=am        模拟到点自动开播：点一下屏幕授权，3 秒后自己开播 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>新播放方式测试页</title>
+  <link rel="icon" type="image/png" href="../icons/lotus-192.png">
+  <meta name="theme-color" content="#000000">
+  <link rel="stylesheet" href="preview.css?v=1">
+</head>
+<body>
+  <div class="bar">
+    <span id="st">未播放</span>
+    <button id="b-am">播放早课</button>
+    <button id="b-pm">播放晚课</button>
+    <button id="b-stop">停止</button>
+    <button id="b-fs">全屏</button>
+  </div>
+
+  <div id="stage-wrap">
+    <div id="stage">
+      <div class="bg" id="bgA"></div>
+      <div class="bg" id="bgB"></div>
+      <div class="txt" id="num"><span class="o"></span><span class="f"></span></div>
+      <div class="txt" id="sub"><span class="o"></span><span class="f"></span></div>
+      <!-- 和视频一模一样的字（从视频里抠出来的透明图） -->
+      <div class="sprite" id="ssub" hidden></div>
+      <div class="sprite" id="snum" hidden></div>
+      <video id="carrier" playsinline webkit-playsinline
+             x5-video-player-type="h5" x5-video-player-fullscreen="false"
+             preload="auto" disablepictureinpicture></video>
+      <button id="start" class="overlay-btn" hidden>点击开始播放</button>
+      <button id="unmute" class="overlay-btn" hidden>点这里开声音</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <input id="seek" type="range" min="0" max="100" step="0.1" value="0" disabled>
+    <span>字的样子：</span>
+    <button data-font="orig">和视频一样</button>
+    <button data-font="noto">思源黑体 特粗</button>
+    <button data-font="notobold">思源黑体 粗</button>
+    <span>声音文件：</span>
+    <label><input type="radio" name="carrier" value="mp4" checked>黑画面＋声音</label>
+    <label><input type="radio" name="carrier" value="m4a">纯声音（只有晚课有）</label>
+  </div>
+
+  <script src="preview.js?v=1"></script>
+</body>
+</html>

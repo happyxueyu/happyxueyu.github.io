@@ -1,0 +1,125 @@
+/* ==========================================================
+   新播放方式测试页（/next/）— 样式
+   舞台按 16:9 摆在屏幕中间；画面上所有位置、大小都按视频的尺寸（856×480）来写，
+   --s = 舞台实际高度 ÷ 480，所以 calc(439 * var(--s) * 1px) 就是“视频里 439 像素高的地方”
+   ========================================================== */
+
+/* ---------- 用字体写的样子：思源黑体两档（免费可商用，只留了用到的字） ---------- */
+@font-face { font-family: "NotoBlack"; src: url("fonts/noto.woff2?v=1") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "NotoBold"; src: url("fonts/noto-bold.woff2?v=1") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #e6e9f2;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- 上、下两条操作栏 ---------- */
+.bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 10px;
+  background: #0e1220;
+}
+.bar label, .bar span { opacity: 0.92; }
+button {
+  font: inherit;
+  color: #fff;
+  background: #2a3350;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button.on { background: #3b5bdb; border-color: #6d86ff; }
+#st { min-width: 150px; text-align: center; font-variant-numeric: tabular-nums; }
+#seek { flex: 1 1 160px; min-width: 120px; }
+
+/* ---------- 舞台 ---------- */
+#stage-wrap { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+#stage { --s: 1; position: relative; overflow: hidden; background: #000; }
+#stage:fullscreen { width: 100% !important; height: 100% !important; }
+
+/* 背景两层交叉淡入淡出 */
+.bg { position: absolute; inset: 0; background: center / 100% 100% no-repeat #000; }
+.bg img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bg .anim { opacity: 0; transition: opacity 0.6s; }
+.bg .anim.on { opacity: 1; }
+.bg.kb { animation: kb 5.4s linear forwards; }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(1.12); } }
+
+/* ---------- 正文那一段的字：底下一句字幕、左下角数字 ---------- */
+/* 下面这些数都是在视频上量的（856×480 的画面上）：字幕中心在 439 高、字高 48；数字左边 114、中心 367 高、字高 66；
+   字往右倒 10 度、白边 5（外面露 2.5） */
+#stage { --font: "NotoBlack"; --skew: -10deg; --ow: 5; --fill: rgb(58, 70, 252); --numfill: rgb(26, 49, 255);
+  --suby: 439; --subfs: 48; --numx: 114; --numy: 367; --numfs: 66; }
+.txt {
+  position: absolute;
+  z-index: 5;
+  width: 0;
+  height: 0;
+  line-height: 1;
+  font-family: var(--font);
+  font-weight: 900;
+  visibility: hidden;
+}
+.txt.on { visibility: visible; }
+.txt .o, .txt .f {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  transform-origin: center;
+  transform: translate(-50%, -50%) scaleX(var(--k, 1));
+}
+.txt .o { color: #fff; -webkit-text-stroke: calc(var(--ow) * var(--s) * 1px) #fff; paint-order: stroke fill; }
+.txt .f { color: var(--fill); }
+.txt i { font-style: normal; display: inline-block; width: 0.56em; font-size: 1.3em; line-height: 1; text-align: center; vertical-align: -0.1em; }
+#sub { left: 50%; top: calc(var(--suby) * var(--s) * 1px); font-size: calc(var(--subfs) * var(--s) * 1px); transform: skewX(var(--skew)); }
+#num { left: calc(var(--numx) * var(--s) * 1px); top: calc(var(--numy) * var(--s) * 1px); font-size: calc(var(--numfs) * var(--s) * 1px); }
+#num .f { color: var(--numfill); }
+#num .o, #num .f { transform: translate(0, -50%) scaleX(var(--k, 1)); }
+
+/* 和视频一样的字（从视频里抠出来的透明小图）：摆在视频里原来的位置上，跟着 --s 一起放大缩小 */
+.sprite { position: absolute; z-index: 5; background-repeat: no-repeat; }
+#stage.orig .txt { display: none; }
+
+/* 声音载体：看不见，但要在（苹果上 display:none 的播放器不出声） */
+#carrier {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 播放器上的按钮 */
+.overlay-btn {
+  position: absolute;
+  z-index: 10;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 22px;
+  font-size: 18px;
+  border-radius: 12px;
+  background: rgba(40, 60, 150, 0.9);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+}
+#unmute { top: auto; bottom: 6%; }
