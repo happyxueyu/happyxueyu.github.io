@@ -131,7 +131,7 @@ a:hover { text-decoration: underline; }
 #player-standby {
   position: absolute;
   inset: 0;
-  background: #f0e148; /* 与莲花图标同色 */
+  background: #f9da57; /* 与莲花图标同色（2027-01-01 起新图标的黄；原来是 #f0e148） */
   color: #483414;
   display: flex;
   flex-direction: column;

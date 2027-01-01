@@ -7,14 +7,14 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v86";
+const CACHE = "jjq-toolbox-v87";
 const PRECACHE = [
   "./",
   "./index.html",
   "./admin.html",
   "./manifest.json",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
+  "./icons/lotus-192.png",
+  "./icons/lotus-512.png",
   "./css/style.css",
   "./css/admin.css",
   "./js/app.js",
