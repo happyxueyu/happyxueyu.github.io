@@ -201,7 +201,6 @@ function applyEnded(on) {
 /* ---------- 视频预下载（本机副本，实现见 js/offline.js） ---------- */
 const offlineHint = document.getElementById("offline-hint");
 let standbyRel = "";      /* 后台播放器当前预载的是哪一段 */
-let offlinePreRel = "";   /* 待机画面已处理过的片头（避免每秒重复处理） */
 let offlineStoredReported = false; /* "已全部存好"只上报一次 */
 function offlineIsBlob(el) { return !!el && String(el.currentSrc || el.src || "").indexOf("blob:") === 0; }
 /* 预下载模块问"前台现在什么情况"时用它回答：正在在线播放且缓冲不多时，后台下载要让路 */
@@ -218,7 +217,6 @@ function offlineProbe() {
   };
 }
 if (window.JJQOffline) {
-  let offlineDoneSeen = -1; /* 上次看到"已存好"的段数：变了就让待机画面重新考虑用副本 */
   let offlineDoneStart = -1; /* 打开页面时已经存好的段数：这次打开才从没存全变成存全，才算"这台设备今天存好了" */
   JJQOffline.onStatus((text, info) => {
     if (offlineHint) {
@@ -231,10 +229,6 @@ if (window.JJQOffline) {
         offlineStoredReported = true;
         if (window.JJQReport) JJQReport.storedAll();
       }
-    }
-    if (info && info.done !== offlineDoneSeen && video.dataset.pre !== "local") {
-      offlineDoneSeen = info.done;
-      offlinePreRel = "";
     }
   });
   JJQOffline.onEvent((e) => { /* 给后台监控记账用 */
@@ -666,7 +660,6 @@ async function startPlay(slot, opts = {}) {
   playerWrap.classList.add("playing");
   queue = [];
   queueIndex = 0;
-  video.dataset.pre = ""; /* 待机画面"用副本"的标记作废 */
   joinPending = false;
   awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
 
@@ -732,7 +725,6 @@ async function startVideoSession(slot, opts = {}) {
   stopVideoPlayback(); /* 两个播放器都停下来、作废预滚和待命（切换版本时把上一套清干净） */
   queue = [];
   queueIndex = 0;
-  video.dataset.pre = ""; /* 待机画面"用副本"的标记作废 */
   joinPending = false;
   awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
   playerWrap.classList.remove("audio-mode");
@@ -1234,6 +1226,8 @@ function finishSession() {
   media.pause();
   video2.pause();
   try { media.currentTime = 0; } catch (e) { /* 忽略 */ }
+  /* 片源清掉：待机的页面上不留装着片子的播放器（见 updateUI 待机那一段：QQ 浏览器、UC 这类浏览器看见了就盖自己的播放条）。下一场开播时照旧重新装 */
+  for (const el of [video, video2]) { try { el.removeAttribute("src"); el.load(); } catch (e) { /* 忽略 */ } }
   media.muted = false;
   unmuteBtn.hidden = true;
   startBtn.hidden = true;
@@ -1520,24 +1514,9 @@ function updateUI() {
     sbName.textContent = next.slot.name;
     sbTime.textContent = next.slot.time;
     sbCountdown.textContent = `还有 ${formatSpan(ms)}`;
-    if (next.slot.audio) {
-      const url = mediaUrl(next.slot.audio);
-      if (video.src !== url) video.src = url; /* 预载下一场音频（经视频元素） */
-    } else if (next.slot.videos && next.slot.videos.length) {
-      const rel = next.slot.videos[0];
-      const url = videoUrl(rel);
-      /* 本机已存好片头：待机画面直接用副本（不耗流量）；没存好则照旧在线预载 */
-      if (offlinePreRel !== rel) {
-        offlinePreRel = rel;
-        video.dataset.pre = "";
-        if (window.JJQOffline) {
-          JJQOffline.sourceFor(rel, url).then((u) => {
-            if (u.indexOf("blob:") === 0 && offlinePreRel === rel && !playing) { video.dataset.pre = "local"; video.src = u; }
-          }).catch(() => {});
-        }
-      }
-      if (video.dataset.pre !== "local" && video.src !== url && !(window.JJQOffline && JJQOffline.busy())) video.src = url;
-    }
+    /* 待机时不再往播放器里装下一场的片头（2027-01-01 起）。原来这里提前把片头装进 video，好让开播那一瞬间就有画面；可是 QQ 浏览器、UC 这类浏览器
+       只要看见页面里有一个装着片子的播放器，就往待机画面上盖一层它们自带的播放条（播放键、进度、时间、倍速、投屏……），网页去不掉。
+       手机里已经存好片头的（大多数人），开播时装的是本机副本，一下就有画面，不受影响；还没存好的头回来的，开播时现取 */
   }
 }
 

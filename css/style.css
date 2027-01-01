@@ -98,6 +98,10 @@ a:hover { text-decoration: underline; }
 #video2 { opacity: 0; }
 .v-front { opacity: 1 !important; }
 .v-back { opacity: 0 !important; }
+/* 待机时（没在播）两个播放器不显示：里面本来也没有片子，待机画面本来就盖在它们上面。顺便不给 QQ 浏览器、UC 这类浏览器看见页面里有播放器
+   （它们看见装着片子的播放器就往画面上盖一层自己的播放条）。开播第一步就加上 playing，播放中不受影响 */
+#player-wrap:not(.playing) #video,
+#player-wrap:not(.playing) #video2 { display: none; }
 
 /* ---------- 条带模式：上2/3高清静止图 + 下1/3字幕条视频 ---------- */
 #strip-bg {
