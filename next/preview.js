@@ -8,6 +8,10 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("next_" + k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("next_" + k, v); } catch (e) { /* 忽略 */ } },
+  };
   const stage = $("stage"), wrap = $("stage-wrap"), bgA = $("bgA"), bgB = $("bgB");
   const sub = $("sub"), num = $("num"), ssub = $("ssub"), snum = $("snum"), carrier = $("carrier");
   const stEl = $("st"), seekEl = $("seek"), startBtn = $("start"), unmuteBtn = $("unmute");
@@ -17,17 +21,32 @@
     am: { name: "早课", cues: "cues/am.json", mp4: "am.mp4", m4a: "" },
     pm: { name: "晚课", cues: "cues/pm.json", mp4: "pm.mp4", m4a: "pm.m4a" },
   };
-  const MAIN_BG = "../test-media/audio-bg.jpg";
-  const MAIN_ANIM = "../test-media/audio-bg-anim.webp";
+  const MAIN_BG = "img/main-bg.jpg";       /* 音频页那张会动的图：静态图 + 动图（和 test-media/audio-bg* 是同一份文件，拷进 next/ 里好一起传到腾讯云） */
+  const MAIN_ANIM = "img/main-anim.webp";
+  /* ---------- 文件来源（声音、图片、对时清单）：腾讯云的存储在前（国内快），GitHub（本站）在后兜底，和正式播放页一个做法 ----------
+     · 腾讯云上一个文件取不到、或者声音文件 25 秒读不到头 → 这台设备半小时内直接用 GitHub（记在本机 next_cosBadAt）。
+     · 苹果设备（iPhone / iPad）只用 GitHub：苹果浏览器把腾讯云默认地址的视频当成下载，正式页也是这样处理的。
+     · 网址后面 ?line=gh / ?line=cos 指定只用哪一条；?cos=<地址> 换一个外部存储的根地址（测试用）。 */
+  const q0 = new URLSearchParams(location.search);
+  const COS_BASE = (q0.get("cos") || "https://jjq-toolbox-video-1577125717.cos.ap-guangzhou.myqcloud.com/next/").replace(/\/?$/, "/");
+  const APPLE = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const COS_WAIT = 25000;   /* 腾讯云读不到头信息最多等这么久（国内线路，再等就是不通） */
+  let line = 0;             /* 0 = 腾讯云，1 = GitHub */
+  if (q0.get("line") === "gh") line = 1;
+  else if (q0.get("line") === "cos") line = 0;
+  else if (APPLE) line = 1;
+  else line = Date.now() - (parseFloat(store.get("cosBadAt", "0")) || 0) < 30 * 60 * 1000 ? 1 : 0;
+  const url = (rel) => (line === 0 ? COS_BASE + rel : rel);   /* rel：相对本页的地址，如 "pm.mp4?v1"、"img/h1.jpg?v1" */
+  function cosFailed() {    /* 腾讯云这条路走不通：换成 GitHub（返回有没有换）。以后这一页里所有地址都跟着换 */
+    if (line !== 0) return false;
+    line = 1;
+    store.set("cosBadAt", String(Date.now()));
+    return true;
+  }
   const FONTS = { noto: "NotoBlack", notobold: "NotoBold" };
   /* 字的样子：orig = 和视频一模一样（从视频里抠出来的透明图，39 句一张、1 ~ 98 的数字一张）；其余 = 用字体写 */
   const MODES = ["orig", "noto", "notobold"];
   let SPR = null, webp = false;
-
-  const store = {
-    get(k, d) { try { const v = localStorage.getItem("next_" + k); return v === null ? d : v; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem("next_" + k, v); } catch (e) { /* 忽略 */ } },
-  };
 
   let cur = null;              /* 现在这一场：{ id, name, cues, lines, w, scenes, main, dur } */
   let ci = -1, si = -1;        /* 现在是第几条（下标）、第几张背景（下标） */
@@ -95,7 +114,7 @@
       el.style.top = c(it.y);
       el.style.width = c(it.w);
       el.style.height = c(it.h);
-      el.style.backgroundImage = "url(img/" + sheet.img + (webp ? ".webp" : ".png") + "?" + V + ")";
+      el.style.backgroundImage = 'url("' + url("img/" + sheet.img + (webp ? ".webp" : ".png") + "?" + V) + '")';
       el.style.backgroundSize = c(sheet.W) + " " + c(sheet.H);
       el.style.backgroundPosition = c(-it.sx) + " " + c(-it.sy);
       el.hidden = false;
@@ -110,17 +129,29 @@
     el.innerHTML = "";
     if (sc.img === "main") {
       el.className = "bg main";
-      el.style.backgroundImage = "url(" + MAIN_BG + ")";
+      el.style.backgroundImage = "url(" + url(MAIN_BG + "?" + V) + ")";
       const a = document.createElement("img");
       a.className = "anim";
       a.alt = "";
       a.addEventListener("load", () => { if (a.naturalWidth > 0) a.classList.add("on"); }, { once: true });
-      a.src = MAIN_ANIM;
+      a.src = url(MAIN_ANIM + "?" + V);
       el.appendChild(a);
     } else {
       el.className = "bg" + (sc.img.indexOf("sky-") === 0 ? " kb" : "");
-      el.style.backgroundImage = 'url("img/' + sc.img + "?" + V + '")';
+      el.style.backgroundImage = 'url("' + url("img/" + sc.img + "?" + V) + '")';
     }
+  }
+  /* 换了线路（腾讯云 → GitHub）以后，已经在画面上的背景和字的小图按新地址重新摆一遍 */
+  function refreshImgs() {
+    shownSi = -2; ssub._k = null; snum._k = null;
+    if (cur) render(carrier.currentTime || 0);
+  }
+  /* 预读一张图；腾讯云上取不到就换成 GitHub 再取（顺带把这一页里的地址都换过来） */
+  function loadImg(rel) {
+    const im = new Image();
+    if (line === 0) im.onerror = () => { if (cosFailed()) { im.onerror = null; im.src = rel; refreshImgs(); } };
+    im.src = url(rel);
+    return im;
   }
   function renderScene(t) {
     const sc = cur.scenes[si];
@@ -203,7 +234,7 @@
   /* ---------- 播放控制 ---------- */
   function carrierUrl() {
     const s = SESSIONS[cur.id];
-    return (carrierType === "m4a" && s.m4a) ? s.m4a + "?" + V : s.mp4 + "?" + V;
+    return url((carrierType === "m4a" && s.m4a) ? s.m4a + "?" + V : s.mp4 + "?" + V);
   }
   function loaded(el, ev, ms) {
     return new Promise((res) => {
@@ -216,43 +247,53 @@
      要等好一阵，所以最多等 LOAD_MS，等的时候每 5 秒把“已经等了几秒”写出来。读不出来（出错）就不等了。 */
   const LOAD_MS = 300000;
   let loadSeq = 0;   /* 每装一次声音文件加一；按了停止、或者又按了另一个播放，等着的那一遍发现编号变了就作废 */
-  function waitMeta(seq) {
+  function waitMeta(seq, ms) {
     const t0 = Date.now();
     status("声音文件读取中…（网络慢的时候要多等一会儿）");
     const tm = setInterval(() => { if (seq !== loadSeq) { clearInterval(tm); return; } if (carrier.readyState < 1) status("声音文件读取中…已经等了 " + Math.round((Date.now() - t0) / 1000) + " 秒"); }, 5000);
     const end = () => clearInterval(tm);
-    return Promise.race([loaded(carrier, "loadedmetadata", LOAD_MS), loaded(carrier, "error", LOAD_MS)]).then(end, end);
+    return Promise.race([loaded(carrier, "loadedmetadata", ms || LOAD_MS), loaded(carrier, "error", ms || LOAD_MS)]).then(end, end);
   }
   async function loadSession(id, seq) {
     const s = SESSIONS[id];
-    const r = await fetch(s.cues + "?" + V, { cache: "no-cache" });
-    const data = await r.json();
+    const data = await fetchJson(s.cues + "?" + V);
     if (seq !== undefined && seq !== loadSeq) return false;   /* 等清单的时候按了停止、或者按了另一场：这一遍作废 */
     cur = { id, name: s.name, cues: data.cues, lines: data.lines, w: data.w, scenes: data.scenes, main: data.main, dur: data.duration };
     ci = -1; si = -1; shownSi = -2; shownNum = -1;
     invalidateText();
     ssub._k = null; snum._k = null;
     if (!SPR) {
-      try { SPR = await (await fetch("cues/sprites.json?" + V, { cache: "no-cache" })).json(); } catch (e) { SPR = null; }
+      try { SPR = await fetchJson("cues/sprites.json?" + V); } catch (e) { SPR = null; }
     }
     seekEl.max = Math.round(data.duration);
     seekEl.disabled = false;
     seekEl.value = 0;
     return true;
   }
+  /* 取一份清单（json）：先按现在的线路取；腾讯云上取不到（没有这个文件、跨域不通、断网）就换成 GitHub 再取 */
+  async function fetchJson(rel) {
+    if (line === 0) {
+      try {
+        const r = await fetch(COS_BASE + rel, { cache: "no-cache" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return await r.json();
+      } catch (e) { if (!cosFailed()) throw e; }
+    }
+    const r = await fetch(rel, { cache: "no-cache" });
+    return await r.json();
+  }
   /* 预读图片（每一张背景、字的小图）。放在声音文件的头信息读到以后再做：网络慢的时候先把带宽让给声音文件
      （2027-01-01 晚上量过：23 张图和声音文件一起取，声音文件 125 秒才读到头信息，头 60 秒几乎没动）。
      从 t 所在的那一张背景开始读（一进来跳到正文的话，正文那张先读） */
   function preloadImages(t) {
     if (!cur) return;
-    const im = (src) => { const i = new Image(); i.src = src; };
     const scenes = cur.scenes;
     let k = scenes.length - 1;
     while (k > 0 && scenes[k].t > t) k -= 1;
     for (let j = 0; j < scenes.length; j++) {
       const sc = scenes[(k + j) % scenes.length];
-      if (sc.img === "main") { im(MAIN_BG); im(MAIN_ANIM); } else im("img/" + sc.img + "?" + V);
-      if (j === 0) { im("img/lines." + (webp ? "webp" : "png") + "?" + V); im("img/nums." + (webp ? "webp" : "png") + "?" + V); }
+      if (sc.img === "main") { loadImg(MAIN_BG + "?" + V); loadImg(MAIN_ANIM + "?" + V); } else loadImg("img/" + sc.img + "?" + V);
+      if (j === 0) { loadImg("img/lines." + (webp ? "webp" : "png") + "?" + V); loadImg("img/nums." + (webp ? "webp" : "png") + "?" + V); }
     }
   }
   async function tryPlay() {
@@ -292,9 +333,12 @@
     unmuteBtn.hidden = true;
     startBtn.hidden = true;
     carrier.src = carrierUrl();
-    await waitMeta(seq);
+    await waitMeta(seq, line === 0 ? COS_WAIT : LOAD_MS);
     if (seq !== loadSeq) return;   /* 等的时候按了停止、或者按了另一场：这一遍作废 */
-    if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）等一会儿再按一次播放"); return; }
+    if (!carrier.src || !isFinite(carrier.duration)) {
+      if (line === 0 && cosFailed()) return start(id, seekTo);   /* 腾讯云这条路不通（没有这个文件、连不上、25 秒读不到头）：换成 GitHub 再来一遍 */
+      status("声音文件没装上（网络问题？）等一会儿再按一次播放"); return;
+    }
     preloadImages(seekTo > 0 ? Math.min(seekTo, carrier.duration) : 0);
     if (seekTo > 0) { try { carrier.currentTime = Math.min(seekTo, Math.max(0, carrier.duration - 1)); } catch (e) { /* 忽略 */ } }
     playing = true;
@@ -425,9 +469,12 @@
       try { got = await loadSession(auto, seq); } catch (e) { if (seq === loadSeq) status("清单没取到"); return; }
       if (!got) return;
       carrier.src = carrierUrl();
-      await waitMeta(seq);
+      await waitMeta(seq, line === 0 ? COS_WAIT : LOAD_MS);
       if (seq !== loadSeq) return;
-      if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）刷新页面再试"); return; }
+      if (!carrier.src || !isFinite(carrier.duration)) {
+        if (line === 0 && cosFailed()) { carrier.src = carrierUrl(); await waitMeta(seq, LOAD_MS); if (seq !== loadSeq) return; }
+        if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）刷新页面再试"); return; }
+      }
       preloadImages(0);
       status("已装好" + cur.name + "：点一下屏幕授权，3 秒后自动开播（模拟到点）");
     })();
@@ -441,6 +488,7 @@
                sub: sub._t || "", num: num._t || "", subK: sub.style.getPropertyValue("--k"), status: stEl.textContent,
                ssub: ssub.hidden ? "" : ssub.style.left + "|" + ssub.style.backgroundPosition, snum: snum.hidden ? "" : snum.style.left + "|" + snum.style.opacity, webp,
                line: ci >= 0 && cur ? cur.cues[ci][2] : -2, n: ci >= 0 && cur ? cur.cues[ci][1] : 0, top: lastTop, spr: SPR ? [SPR.lines.items.length, SPR.nums.items.length] : null,
+               via: line === 0 ? "cos" : "gh",   /* 文件走的哪条线路：cos = 腾讯云，gh = GitHub */
                scenes: cur ? cur.scenes.length : 0, mainIdx: cur ? cur.scenes.findIndex((x) => x.img === "main") : -1,
                s: stage.clientHeight / 480, auto: autoId, primed, startHidden: startBtn.hidden, unmuteHidden: unmuteBtn.hidden,
                hasSrc: carrier.hasAttribute("src"), autoStarted: autoStarted, numT: numT, sn: shownNum, ci: ci };
