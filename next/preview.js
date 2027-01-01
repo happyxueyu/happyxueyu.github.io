@@ -212,10 +212,22 @@
       el.addEventListener(ev, done);
     });
   }
-  async function loadSession(id) {
+  /* 声音文件开头的索引有 1 MB 左右（6 万多个声音帧每个记一笔），要整个读完才能播；网络慢的时候（GitHub Pages 慢的时候每秒只有几 KB）
+     要等好一阵，所以最多等 LOAD_MS，等的时候每 5 秒把“已经等了几秒”写出来。读不出来（出错）就不等了。 */
+  const LOAD_MS = 300000;
+  let loadSeq = 0;   /* 每装一次声音文件加一；按了停止、或者又按了另一个播放，等着的那一遍发现编号变了就作废 */
+  function waitMeta(seq) {
+    const t0 = Date.now();
+    status("声音文件读取中…（网络慢的时候要多等一会儿）");
+    const tm = setInterval(() => { if (seq !== loadSeq) { clearInterval(tm); return; } if (carrier.readyState < 1) status("声音文件读取中…已经等了 " + Math.round((Date.now() - t0) / 1000) + " 秒"); }, 5000);
+    const end = () => clearInterval(tm);
+    return Promise.race([loaded(carrier, "loadedmetadata", LOAD_MS), loaded(carrier, "error", LOAD_MS)]).then(end, end);
+  }
+  async function loadSession(id, seq) {
     const s = SESSIONS[id];
     const r = await fetch(s.cues + "?" + V, { cache: "no-cache" });
     const data = await r.json();
+    if (seq !== undefined && seq !== loadSeq) return false;   /* 等清单的时候按了停止、或者按了另一场：这一遍作废 */
     cur = { id, name: s.name, cues: data.cues, lines: data.lines, w: data.w, scenes: data.scenes, main: data.main, dur: data.duration };
     ci = -1; si = -1; shownSi = -2; shownNum = -1;
     invalidateText();
@@ -229,6 +241,7 @@
     seekEl.max = Math.round(data.duration);
     seekEl.disabled = false;
     seekEl.value = 0;
+    return true;
   }
   async function tryPlay() {
     let refused = false;
@@ -258,15 +271,18 @@
     const wasAuto = !!autoId;
     stop();
     autoStarted = wasAuto;
+    const seq = ++loadSeq;   /* 这一次的编号：以后按了停止、或者按了另一场，编号就变了，这一遍作废 */
     status("正在装" + SESSIONS[id].name + "…");
-    try { await loadSession(id); } catch (e) { status("清单没取到：" + (e && e.message ? e.message : e)); return; }
+    let got = false;
+    try { got = await loadSession(id, seq); } catch (e) { if (seq === loadSeq) status("清单没取到：" + (e && e.message ? e.message : e)); return; }
+    if (!got) return;
     carrier.muted = false;
     unmuteBtn.hidden = true;
     startBtn.hidden = true;
     carrier.src = carrierUrl();
-    const p = loaded(carrier, "loadedmetadata", 30000);
-    await p;
-    if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）"); return; }
+    await waitMeta(seq);
+    if (seq !== loadSeq) return;   /* 等的时候按了停止、或者按了另一场：这一遍作废 */
+    if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）等一会儿再按一次播放"); return; }
     if (seekTo > 0) { try { carrier.currentTime = Math.min(seekTo, Math.max(0, carrier.duration - 1)); } catch (e) { /* 忽略 */ } }
     playing = true;
     raf = requestAnimationFrame(loop);
@@ -277,6 +293,7 @@
   function stop() {
     playing = false;
     autoId = "";
+    loadSeq += 1;
     clearTimeout(autoTimer);
     cancelAnimationFrame(raf);
     try { carrier.pause(); } catch (e) { /* 忽略 */ }
@@ -389,10 +406,15 @@
   if (play && SESSIONS[play]) start(play, parseFloat(q.get("t")) || 0);
   else if (auto && SESSIONS[auto]) {
     autoId = auto;
+    const seq = ++loadSeq;
     (async () => {
-      try { await loadSession(auto); } catch (e) { status("清单没取到"); return; }
+      let got = false;
+      try { got = await loadSession(auto, seq); } catch (e) { if (seq === loadSeq) status("清单没取到"); return; }
+      if (!got) return;
       carrier.src = carrierUrl();
-      await loaded(carrier, "loadedmetadata", 30000);
+      await waitMeta(seq);
+      if (seq !== loadSeq) return;
+      if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）刷新页面再试"); return; }
       status("已装好" + cur.name + "：点一下屏幕授权，3 秒后自动开播（模拟到点）");
     })();
   }
