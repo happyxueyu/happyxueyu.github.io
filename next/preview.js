@@ -21,8 +21,8 @@
     am: { name: "早课", cues: "cues/am.json", mp4: "am.mp4", m4a: "" },
     pm: { name: "晚课", cues: "cues/pm.json", mp4: "pm.mp4", m4a: "pm.m4a" },
   };
-  const MAIN_BG = "img/main-bg.jpg";       /* 音频页那张会动的图：静态图 + 动图（和 test-media/audio-bg* 是同一份文件，拷进 next/ 里好一起传到腾讯云） */
-  const MAIN_ANIM = "img/main-anim.webp";
+  const MAIN_BG = "img/main-bg.jpg";       /* 正文背景：静态图（和 test-media/audio-bg.jpg 是同一份文件）… */
+  const MAIN_ANIM = "img/main-anim.webp";  /* …上面盖的那层会动的：和音频页同一个做法（拿“观世音菩萨发光动图”里光的变化做的），但 2027-01-02 重做过：顶上不截断、光铺到最上边（make_anim_bg2.py）。都放在 next/img 里好一起传到腾讯云 */
   /* ---------- 文件来源（声音、图片、对时清单）：腾讯云的存储在前（国内快），GitHub（本站）在后兜底，和正式播放页一个做法 ----------
      · 腾讯云上一个文件取不到、或者声音文件 25 秒读不到头 → 这台设备半小时内直接用 GitHub（记在本机 next_cosBadAt）。
      · 苹果设备（iPhone / iPad）只用 GitHub：苹果浏览器把腾讯云默认地址的视频当成下载，正式页也是这样处理的。
@@ -134,7 +134,7 @@
       a.className = "anim";
       a.alt = "";
       a.addEventListener("load", () => { if (a.naturalWidth > 0) a.classList.add("on"); }, { once: true });
-      a.src = url(MAIN_ANIM + "?" + V);
+      a.src = url(MAIN_ANIM + "?v2");
       el.appendChild(a);
     } else {
       el.className = "bg" + (sc.img.indexOf("sky-") === 0 ? " kb" : "");
@@ -292,7 +292,7 @@
     while (k > 0 && scenes[k].t > t) k -= 1;
     for (let j = 0; j < scenes.length; j++) {
       const sc = scenes[(k + j) % scenes.length];
-      if (sc.img === "main") { loadImg(MAIN_BG + "?" + V); loadImg(MAIN_ANIM + "?" + V); } else loadImg("img/" + sc.img + "?" + V);
+      if (sc.img === "main") { loadImg(MAIN_BG + "?" + V); loadImg(MAIN_ANIM + "?v2"); } else loadImg("img/" + sc.img + "?" + V);
       if (j === 0) { loadImg("img/lines." + (webp ? "webp" : "png") + "?" + V); loadImg("img/nums." + (webp ? "webp" : "png") + "?" + V); }
     }
   }
