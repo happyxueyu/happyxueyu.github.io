@@ -235,13 +235,25 @@
     if (!SPR) {
       try { SPR = await (await fetch("cues/sprites.json?" + V, { cache: "no-cache" })).json(); } catch (e) { SPR = null; }
     }
-    const im = new Image(); im.src = "img/lines." + (webp ? "webp" : "png") + "?" + V;
-    const im2 = new Image(); im2.src = "img/nums." + (webp ? "webp" : "png") + "?" + V;
-    for (const sc of data.scenes) if (sc.img !== "main") { const im = new Image(); im.src = "img/" + sc.img + "?" + V; }
     seekEl.max = Math.round(data.duration);
     seekEl.disabled = false;
     seekEl.value = 0;
     return true;
+  }
+  /* 预读图片（每一张背景、字的小图）。放在声音文件的头信息读到以后再做：网络慢的时候先把带宽让给声音文件
+     （2027-01-01 晚上量过：23 张图和声音文件一起取，声音文件 125 秒才读到头信息，头 60 秒几乎没动）。
+     从 t 所在的那一张背景开始读（一进来跳到正文的话，正文那张先读） */
+  function preloadImages(t) {
+    if (!cur) return;
+    const im = (src) => { const i = new Image(); i.src = src; };
+    const scenes = cur.scenes;
+    let k = scenes.length - 1;
+    while (k > 0 && scenes[k].t > t) k -= 1;
+    for (let j = 0; j < scenes.length; j++) {
+      const sc = scenes[(k + j) % scenes.length];
+      if (sc.img === "main") { im(MAIN_BG); im(MAIN_ANIM); } else im("img/" + sc.img + "?" + V);
+      if (j === 0) { im("img/lines." + (webp ? "webp" : "png") + "?" + V); im("img/nums." + (webp ? "webp" : "png") + "?" + V); }
+    }
   }
   async function tryPlay() {
     let refused = false;
@@ -283,6 +295,7 @@
     await waitMeta(seq);
     if (seq !== loadSeq) return;   /* 等的时候按了停止、或者按了另一场：这一遍作废 */
     if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）等一会儿再按一次播放"); return; }
+    preloadImages(seekTo > 0 ? Math.min(seekTo, carrier.duration) : 0);
     if (seekTo > 0) { try { carrier.currentTime = Math.min(seekTo, Math.max(0, carrier.duration - 1)); } catch (e) { /* 忽略 */ } }
     playing = true;
     raf = requestAnimationFrame(loop);
@@ -415,6 +428,7 @@
       await waitMeta(seq);
       if (seq !== loadSeq) return;
       if (!carrier.src || !isFinite(carrier.duration)) { status("声音文件没装上（网络问题？）刷新页面再试"); return; }
+      preloadImages(0);
       status("已装好" + cur.name + "：点一下屏幕授权，3 秒后自动开播（模拟到点）");
     })();
   }
