@@ -269,6 +269,9 @@ details.plan > summary::before { content: "▸ "; color: var(--muted); }
 details.plan[open] > summary::before { content: "▾ "; }
 details.plan .admin-card { margin-top: 14px; }
 .token-row input, .grace-row input, .session-head input, .session-row textarea { color-scheme: dark; }
+/* 播放方式那一行（视频 / 声音＋页面画面）：两个单选项并排 */
+.mode-row label.radio-inline { display: inline-flex; align-items: center; gap: 4px; margin: 0 16px 0 0; font-weight: 400; }
+.mode-row input[type="radio"] { margin: 0; }
 
 /* ---------- 窗口变窄：并排的块改成上下排（不专门为手机优化） ---------- */
 @media (max-width: 1180px) {

@@ -268,6 +268,63 @@ a:hover { text-decoration: underline; }
 #player-wrap:not(.audio-mode) #strip-b,
 #player-wrap:not(.audio-mode) #glow { display: none; }
 
+/* ---------- 新播放方式（2027-01-02 起）：声音＋页面画面 ----------
+   声音装在原来的视频元素里（透明），画面画在 #snd-stage 这个舞台上；只在 .sound-mode 下显示。
+   舞台按 16:9 摆在播放器正中（全屏、伪全屏时播放器不是 16:9，也照这个比例摆、两边留黑）。
+   画面上所有位置、大小都按视频的尺寸（856×480）来写：--s = 舞台实际高度 ÷ 480，所以 calc(439 * var(--s) * 1px) 就是“视频里 439 像素高的地方”。
+   下面这些数都是在视频上量的：字幕中心在 439 高、字高 48；数字左边 114、中心 367 高、字高 66；字往右倒 10 度、白边 5（外面露 2.5） */
+#snd-stage {
+  --s: 1;
+  --font: "NotoBlack"; --skew: -10deg; --ow: 5; --fill: rgb(58, 70, 252); --numfill: rgb(26, 49, 255);
+  --suby: 439; --subfs: 48; --numx: 114; --numy: 367; --numfs: 66;
+  position: absolute;
+  overflow: hidden;
+  background: #000;
+  display: none;
+}
+#player-wrap.sound-mode #snd-stage { display: block; }
+#player-wrap.sound-mode #video, #player-wrap.sound-mode #video2 { opacity: 0 !important; pointer-events: none; }
+/* 背景两层交叉淡入淡出；正文那张上面盖一层会动的图（取到了才淡入）；蓝天那几张慢慢推近 */
+.snd-bg { position: absolute; inset: 0; background: center / 100% 100% no-repeat #000; }
+.snd-bg img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.snd-bg .anim { opacity: 0; transition: opacity 0.6s; }
+.snd-bg .anim.on { opacity: 1; }
+.snd-bg.kb { animation: snd-kb 5.4s linear forwards; }
+@keyframes snd-kb { from { transform: scale(1); } to { transform: scale(1.12); } }
+/* 正文那一段的字：底下一句字幕、左下角数字（蓝字白边，白边在外圈：后面垫一层描白的同样的字）。
+   平时用的是“和视频一样”的透明小图（.snd-sprite）；只有小图取不到时才用字体写（.snd-txt） */
+.snd-txt {
+  position: absolute;
+  z-index: 5;
+  width: 0;
+  height: 0;
+  line-height: 1;
+  font-family: var(--font);
+  font-weight: 900;
+  visibility: hidden;
+}
+.snd-txt.on { visibility: visible; }
+.snd-txt .o, .snd-txt .f {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  transform-origin: center;
+  transform: translate(-50%, -50%) scaleX(var(--k, 1));
+}
+.snd-txt .o { color: #fff; -webkit-text-stroke: calc(var(--ow) * var(--s) * 1px) #fff; paint-order: stroke fill; }
+.snd-txt .f { color: var(--fill); }
+.snd-txt i { font-style: normal; display: inline-block; width: 0.56em; font-size: 1.3em; line-height: 1; text-align: center; vertical-align: -0.1em; }
+#snd-sub { left: 50%; top: calc(var(--suby) * var(--s) * 1px); font-size: calc(var(--subfs) * var(--s) * 1px); transform: skewX(var(--skew)); }
+#snd-num { left: calc(var(--numx) * var(--s) * 1px); top: calc(var(--numy) * var(--s) * 1px); font-size: calc(var(--numfs) * var(--s) * 1px); }
+#snd-num .f { color: var(--numfill); }
+#snd-num .o, #snd-num .f { transform: translate(0, -50%) scaleX(var(--k, 1)); }
+.snd-sprite { position: absolute; z-index: 5; background-repeat: no-repeat; }
+#snd-stage.orig .snd-txt { display: none; }
+/* 字体（思源黑体两档，免费可商用，只留了用到的字；放在测试页的文件夹里，两边共用） */
+@font-face { font-family: "NotoBlack"; src: url("/next/fonts/noto.woff2?v=1") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "NotoBold"; src: url("/next/fonts/noto-bold.woff2?v=1") format("woff2"); font-weight: 100 900; font-display: swap; }
+
 #player-state {
   position: absolute;
   z-index: 3; /* 要在条带版式的静止图（第 1 层）和垫字幕条的画布（第 2 层）上面，不然 D 版那几段里牌子被静止图盖住 */

@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v90";
+const CACHE = "jjq-toolbox-v91";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -39,6 +39,11 @@ const PRECACHE = [
   "./ok/",
   "./ok/index.html",
   "./ok/manifest.json",
+  /* 新播放方式（声音＋页面画面，2027-01-02 起）：画面那半个程序，和三份对时清单（声音文件、图片不在这里：声音由页面自己预存，图片用到才存） */
+  "./js/sound.js",
+  "./next/cues/am.json",
+  "./next/cues/pm.json",
+  "./next/cues/sprites.json",
 ];
 
 /* 取一项：直接从线上取（cache: "reload"，不走浏览器自己的缓存）。取不到（断网、被拒）隔 1.5 秒再试，最多 3 次 */

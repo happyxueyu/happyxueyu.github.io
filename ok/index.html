@@ -40,6 +40,15 @@
       <img id="strip-b" alt="" hidden>
       <div id="glow" hidden></div>
       <audio id="audio" preload="auto"></audio>
+      <!-- 新播放方式（声音＋页面画面，2027-01-02 起）的舞台：两层背景交叉淡入淡出、字幕和数字（字的小图或字体写的）。只在 .sound-mode 下显示，程序在 js/sound.js -->
+      <div id="snd-stage" aria-hidden="true">
+        <div class="snd-bg" id="snd-bgA"></div>
+        <div class="snd-bg" id="snd-bgB"></div>
+        <div class="snd-txt" id="snd-num"><span class="o"></span><span class="f"></span></div>
+        <div class="snd-txt" id="snd-sub"><span class="o"></span><span class="f"></span></div>
+        <div class="snd-sprite" id="snd-ssub" hidden></div>
+        <div class="snd-sprite" id="snd-snum" hidden></div>
+      </div>
 
       <!-- 播放器右下角：只留全屏按钮（进度条、时间那一套压在字幕上，不显示） -->
       <div id="vbar">
@@ -108,6 +117,7 @@
   <script src="/js/report.js"></script>
   <script src="/js/offline.js"></script>
   <script src="/js/devstat.js"></script>
+  <script src="/js/sound.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

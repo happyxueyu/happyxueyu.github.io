@@ -17,6 +17,7 @@
     ""
   ],
   "defaultVersion": "D",
+  "soundMode": false,
   "schedule": [
     {
       "id": "am",
@@ -46,6 +47,8 @@
       "stripBg": "test-media/am-bg.jpg",
       "stripFrom": 1,
       "stripTo": 6,
+      "sound": "next/am.mp4",
+      "cues": "next/cues/am.json",
       "versions": {
         "F": {
           "videos": [
@@ -110,6 +113,8 @@
       "stripBg": "test-media/pm-bg.jpg",
       "stripFrom": 1,
       "stripTo": 11,
+      "sound": "next/pm.mp4",
+      "cues": "next/cues/pm.json",
       "versions": {
         "F": {
           "videos": [

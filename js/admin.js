@@ -24,12 +24,20 @@ const btnAdd = document.getElementById("btn-add");
 const saveCard = document.getElementById("save-card");
 const btnSave = document.getElementById("btn-save");
 const saveStatus = document.getElementById("save-status");
+const modeRow = document.getElementById("mode-row");
+const modeNote = document.getElementById("mode-note");
 
 let token = "";
 let tokenOK = false;
 let editing = [];
-let rawById = {}; /* 保留配置中的原始字段（partDurations/durationSec/audio/scenes 等） */
+let hasSound = false; /* 清单里有备好“声音＋页面画面”的场次（写了 sound）：才显示“播放方式”那一行、保存时才写 soundMode 这一项 */
+let rawById = {}; /* 保留配置中的原始字段（partDurations/durationSec/audio/scenes/sound/cues 等） */
 let rawTop = {}; /* 配置里除场次以外的其它设置（预下载开关、视频来源等）：保存时原样带上 */
+/* “播放方式”现在选的是哪种：video = 视频（原来的），sound = 声音＋页面画面（2027-01-02 起的新方式） */
+const modePicked = () => {
+  const r = document.querySelector('input[name="mode-input"]:checked');
+  return r && r.value === "sound" ? "sound" : "video";
+};
 
 /* ---------- GitHub API ---------- */
 async function api(path, opts = {}) {
@@ -99,7 +107,15 @@ async function loadConfig() {
     const cfg = await r.json();
     graceInput.value = cfg.graceMin || 15;
     rawTop = {};
-    Object.keys(cfg).forEach((k) => { if (k !== "graceMin" && k !== "schedule") rawTop[k] = cfg[k]; });
+    Object.keys(cfg).forEach((k) => { if (k !== "graceMin" && k !== "schedule" && k !== "soundMode") rawTop[k] = cfg[k]; });
+    /* 播放方式：只有清单里备好了新方式的场次才显示这一行；选中的按清单里现在的 soundMode */
+    hasSound = (cfg.schedule || []).some((s) => s && typeof s.sound === "string" && s.sound);
+    if (modeRow) {
+      modeRow.hidden = !hasSound;
+      const pick = cfg.soundMode === true ? "sound" : "video";
+      modeRow.querySelectorAll('input[name="mode-input"]').forEach((r) => { r.checked = r.value === pick; });
+      if (modeNote) modeNote.textContent = hasSound ? "改了就点下面的“保存并发布”，1～2 分钟后生效；已经开着的页面要刷新一次才换" : "";
+    }
     rawById = {};
     (cfg.schedule || []).forEach((s) => { rawById[s.id] = s; });
     editing = (cfg.schedule || []).map((s, i) => ({
@@ -163,7 +179,7 @@ btnAdd.addEventListener("click", () => {
 btnSave.addEventListener("click", async () => {
   if (!tokenOK) { showToast("凭证不可用，请先绑定", "error"); return; }
   const schedule = editing
-    .filter((s) => s.videos.trim() || (rawById[s.id] && rawById[s.id].audio))
+    .filter((s) => s.videos.trim() || (rawById[s.id] && (rawById[s.id].audio || rawById[s.id].sound)))   /* 新播放方式的场次（清单里写了 sound）：视频那一栏空着也要留着 */
     .map((s) => {
       /* 先带上原始配置中的附加字段（partDurations/durationSec/audio/scenes），再覆盖表单字段 */
       const extra = rawById[s.id] ? { ...rawById[s.id] } : {};
@@ -182,6 +198,7 @@ btnSave.addEventListener("click", async () => {
   schedule.sort((a, b) => a.time.localeCompare(b.time));
 
   const cfg = { ...rawTop, graceMin: Math.max(1, Number(graceInput.value) || 15), schedule };
+  if (hasSound) cfg.soundMode = modePicked() === "sound"; /* 清单里备好了新方式才写这一项；没备好就不写（页面照旧放视频） */
   const content = JSON.stringify(cfg, null, 2) + "\n";
 
   btnSave.disabled = true;
@@ -192,7 +209,7 @@ btnSave.addEventListener("click", async () => {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: "后台更新播放计划：" + schedule.map((s) => s.time + " " + s.name).join("；"),
+        message: "后台更新播放计划：" + schedule.map((s) => s.time + " " + s.name).join("；") + (hasSound ? "；播放方式：" + (modePicked() === "sound" ? "声音＋页面画面" : "视频") : ""),
         content: btoa(unescape(encodeURIComponent(content))),
         sha: cur.sha,
       }),

@@ -139,6 +139,13 @@
             <label for="grace-input">开课后补播宽限期（分钟）</label>
             <input type="number" id="grace-input" min="1" max="120" step="1">
           </div>
+          <!-- 播放方式（2027-01-02 起）：清单里只要有备好“声音＋页面画面”的场次才显示。改的是清单最外面那一项 soundMode -->
+          <div class="grace-row mode-row" id="mode-row" hidden>
+            <label>播放方式</label>
+            <label class="radio-inline"><input type="radio" name="mode-input" value="video" checked>视频（原来的）</label>
+            <label class="radio-inline"><input type="radio" name="mode-input" value="sound">声音＋页面画面（新方式）</label>
+            <span class="small muted" id="mode-note"></span>
+          </div>
           <div id="session-list"></div>
           <button class="btn" id="btn-add">＋ 增加一场</button>
         </section>

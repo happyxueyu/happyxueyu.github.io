@@ -4,6 +4,9 @@
    - 支持两种场次模式（config.json）：
      · 音频+图片：{ audio, scenes:[{t,img}] }  ← 推荐，秒开、可精准同步
      · 视频：     { videos:[...] }（多段连播，兼容保留）
+     · 声音＋页面画面（2027-01-02 起的新播放方式）：{ sound: "next/am.mp4", cues: "next/cues/am.json" } —— 一个声音文件从头放到尾，
+       画面由 js/sound.js 照对时清单画（进场定位、对时、看门狗、预存、记账都和视频一个做法）；清单最外面写 "soundMode": true 才用这一种，
+       不写就还是视频（网址后面加 ?sound=1 / ?sound=0 可以临时指定，手机上试看用）
    - 直播式同步：任何人任意时刻打开，进度 = 当前时间 - 开播时间，与所有人一致；
      播放中持续向统一进度靠拢，但只在"目标位置已经缓冲好"时才往前跳，不为同步而打断播放
    - 配置优先读线上 config.json，失败用内置默认
@@ -40,6 +43,16 @@ let VERSION_SWITCH = true; /* 要不要 D / F 切换（读清单的时候按 ver
 let curVersion = "D";
 let VIEW = []; /* 按当前版本解析后的场次 */
 let countWinStamp = 0; /* 场次 / 版本表每重建一次就加一：记人数的时段（countWindows）跟着重算 */
+/* ---------- 新播放方式（声音＋页面画面）的总开关 ----------
+   清单里每一场写了 sound（声音文件）和 cues（对时清单），只是“这一场备好了新版”；最外面写 "soundMode": true 才真的按新方式放，
+   不写或者 false 就还是视频。网址后面 ?sound=1 / ?sound=0 临时指定（手机上试看用）。后台页上“播放方式”那个开关改的就是这一项 */
+let SOUND_MODE = false;
+function readSoundMode(cfg) {
+  SOUND_MODE = !!(cfg && cfg.soundMode === true);
+  const w = new URLSearchParams(location.search).get("sound");
+  if (w === "1") SOUND_MODE = true;
+  else if (w === "0") SOUND_MODE = false;
+}
 
 function readVersion(cfg) {
   if (cfg && Array.isArray(cfg.versions) && cfg.versions.length) {
@@ -87,6 +100,11 @@ function resolveSlot(slot, ver) {
     out.stripTo = alt.stripTo;
   }
   out.durationSec = typeof src.durationSec === "number" && src.durationSec > 0 ? src.durationSec : (durs ? acc : slot.durationSec);
+  /* 新播放方式：这一场写了 sound（声音文件）、而且总开关开着，就按它放。一个文件从头放到尾、不切段：当成“只有一段”来算
+     （每段时长 = 总长、速度 1），进场定位、对时、看门狗这些按“段”写的程序原样能用；条带版式不适用 */
+  out.sound = SOUND_MODE && typeof src.sound === "string" && src.sound ? src.sound : "";
+  out.cues = typeof src.cues === "string" ? src.cues : "";
+  if (out.sound) { out.partDurations = [out.durationSec]; out.rates = [1]; out.cum = [0]; out.wallDur = [out.durationSec]; out.stripBg = ""; }
   return out;
 }
 function rebuildView() { VIEW = SCHEDULE.map((s) => resolveSlot(s, curVersion)); countWinStamp += 1; }
@@ -101,8 +119,9 @@ function offlineConfig(cfg) {
     const files = [];
     const seen = new Set();
     const add = (list) => { for (const v of list || []) { if (!seen.has(v)) { seen.add(v); files.push(v); } } };
-    add(resolveSlot(s, curVersion).videos);
-    for (const v of VERSIONS) add(resolveSlot(s, v.id).videos);
+    const main = resolveSlot(s, curVersion);
+    if (main.sound) add([main.sound]);   /* 新播放方式：只存声音文件（早课、晚课各一个），视频不再存 */
+    else { add(main.videos); for (const v of VERSIONS) add(resolveSlot(s, v.id).videos); }
     return Object.assign({}, s, { videos: files });
   });
   return Object.assign({}, cfg, { schedule });
@@ -305,6 +324,7 @@ const STARVE_SLOW_RATE = 0.5;   /* 下载速度（每秒下到多少秒的视频
 const STARVE_SLOW_MS = 15000;   /* 速度一直这么慢持续多久，就换条连接试试 */
 let errRetries = 0;    /* 连续加载出错的次数（恢复播放后清零） */
 let joinPending = false;      /* 正在进场定位（还没出第一帧）：此期间同步逻辑不插手 */
+let joinOffset = 0;           /* 进场时要落到第几秒（测试播放 ?play=am&t=600）：进场时出错重连，回到这里而不是从头 */
 let awaitFrame = false;       /* 前台播放器换了新片源、这一帧还没出过画面：看门狗这期间只看"数据还到不到" */
 let pickingSource = false;    /* 正在等预下载模块挑片源：看门狗、同步逻辑、出错处理这期间都不插手 */
 let reportedSrc = "";         /* 已经记过账的片源地址：每一段只在真正播起来时记一次 */
@@ -422,7 +442,7 @@ function recoverStall(t) {
   if (wasJoining && liveMode && currentSlot && currentSlot.partDurations) {
     const loc = locateInQueue((Date.now() - sessionStartMs) / 1000);
     if (loc.idx === queueIndex) t = loc.media; /* 视频里的位置 */
-  }
+  } else if (wasJoining && !liveMode) t = Math.max(t, joinOffset); /* 测试播放从第几秒开始（不算直播）：回到要开始的地方 */
   /* 中止预滚/待命，避免旧连接残留 */
   prerollOn = false;
   clearInterval(prerollWatchTimer);
@@ -628,7 +648,7 @@ function clearStripFreeze() { if (stripFreezeCv) stripFreezeCv.hidden = true; }
 function applyStripLayout() {
   if (!stripBgEl) return;
   const s = currentSlot;
-  if (!s || !s.stripBg || !playing) {
+  if (!s || s.sound || !s.stripBg || !playing) {
     playerWrap.classList.remove("strip-mode");
     stripBgEl.hidden = true;
     return;
@@ -663,7 +683,10 @@ async function startPlay(slot, opts = {}) {
   joinPending = false;
   awaitFrame = true; /* 新片源开始装载：出画面之前看门狗只看数据到不到 */
 
-  if (slot.audio) {
+  if (slot.sound) {
+    /* —— 新播放方式（声音＋页面画面）：见 startSoundSession —— */
+    await startSoundSession(slot, opts);
+  } else if (slot.audio) {
     /* —— 音频+图片模式（支持精准同步进场） ——
        关键：把音频文件装进 video 元素播放。手机浏览器（iOS/微信）
        禁止 audio 自动播放，但允许"静音视频"自动播放——视频元素
@@ -762,6 +785,38 @@ function stopVideoPlayback() {
   try { video2.pause(); } catch (e) { /* 忽略 */ }
   clearStripFreeze();
 }
+/* 新播放方式的文件（对时清单、图片）的地址表：按来源顺序，从现在用的这个来源起，后面的排在后面兜底（js/sound.js 一个一个试） */
+function soundCands(rel) {
+  const out = [];
+  for (let k = srcIdx; k < VIDEO_BASE.length; k++) out.push(videoUrl(rel, k));
+  return out;
+}
+/* 新播放方式开场（声音＋页面画面）：声音文件装进原来的那个视频元素，按进场秒数落到该落的地方（本机有存好的副本就用副本，和视频一个做法）。
+   画面交给 js/sound.js：先把这一场的对时清单装好、眼下要用的图读进来（清单很小；首选的来源取不到会换后面的），出画面以后它自己按声音走到第几秒画 */
+async function startSoundSession(slot, opts = {}) {
+  stopVideoPlayback();
+  queue = [slot.sound];
+  queueIndex = 0;
+  joinPending = false;
+  awaitFrame = true;
+  playerWrap.classList.remove("audio-mode");
+  playerWrap.classList.add("sound-mode");
+  media = video;
+  standbyEl = video2;
+  setFrontEl(video);
+  audioEl.pause();
+  video2.pause();
+  standbyArmedIdx = -1;
+  applyStripLayout();
+  const bt = bufferingEl.querySelector(".bf-text");
+  if (bt) bt.textContent = loadWord() + "加载中…";
+  const t = Math.max(0, opts.seek || 0);
+  if (window.JJQSound) {
+    JJQSound.open({ id: slot.id, sound: slot.sound, cues: slot.cues, root: slot.cues.replace(/[^/]+\/[^/]*$/, "") }, soundCands, video, t).catch(() => {});
+  }
+  await playCurrentPart(t);
+}
+function loadWord() { return currentSlot && currentSlot.sound ? "声音" : "视频"; }
 
 const startBtn = document.getElementById("start-btn");
 async function tryPlay(el) {
@@ -989,6 +1044,7 @@ async function playCurrentPart(startAt = 0) {
     if (same) media.load(); /* 地址没变、但上一次加载出了错（待机时预载失败）或者已经播到了末尾：强制重新加载 */
   }
   applyRate(media, queueIndex); /* 这一段的速度 */
+  joinOffset = startAt > 0 ? startAt : 0;
   if (startAt > 0) {
     joinPending = true; /* 定位完成前 currentTime 还停在 0，不能拿它去算"落后多少" */
     const seekWhenReady = () => {
@@ -1116,7 +1172,7 @@ function onMediaEvent(el) {
         if (b.start(i) <= el.currentTime && el.currentTime < b.end(i)) {
           const secs = Math.max(0, Math.floor(b.end(i) - el.currentTime));
           const t = bufferingEl.querySelector(".bf-text");
-          if (t) t.textContent = secs > 0 ? `视频加载中…（已缓冲 ${secs} 秒）` : "视频加载中…";
+          if (t) t.textContent = secs > 0 ? `${loadWord()}加载中…（已缓冲 ${secs} 秒）` : `${loadWord()}加载中…`;
           break;
         }
       }
@@ -1133,6 +1189,7 @@ function onMediaEvent(el) {
     pauseRescueTried = 0; /* 恢复正常播放：重置救治等级 */
     errRetries = 0;
     joinPending = false; /* 进场定位完成，同步逻辑可以开始工作 */
+    joinOffset = 0;
     awaitFrame = false;  /* 画面出来了，看门狗恢复正常巡检 */
     joinWaitMs = JOIN_MAX_WAIT_MS;
     firstByteWaitMs = 6000;
@@ -1144,6 +1201,7 @@ function onMediaEvent(el) {
     }
     playerWrap.classList.remove("preload-visual"); /* 正式开场：字幕/光芒/推镜一起启动 */
     if (!currentSlot || !currentSlot.audio) loadStandbyNext(); /* 开播即让后台预载下段 */
+    if (playing && currentSlot && currentSlot.sound && window.JJQSound) { JJQSound.start(); JJQSound.preload(el.currentTime); } /* 新播放方式：声音在流了，开始画（待机屏这一下淡出，底下就是画面）；其余的图也这时候才读，先让声音 */
   });
   /* 冻结帧保险丝：条带模式下前台视频在走而画布还盖着 → 撤掉 */
   el.addEventListener("timeupdate", () => {
@@ -1231,7 +1289,8 @@ function finishSession() {
   media.muted = false;
   unmuteBtn.hidden = true;
   startBtn.hidden = true;
-  playerWrap.classList.remove("playing", "audio-mode", "preload-visual", "started");
+  if (window.JJQSound) JJQSound.stop(); /* 新播放方式的画面收掉（待机的页面上不留它） */
+  playerWrap.classList.remove("playing", "audio-mode", "sound-mode", "preload-visual", "started");
   stripA.classList.remove("show");
   stripB.classList.remove("show");
   bgSc.classList.remove("show");
@@ -1432,7 +1491,8 @@ function switchVersion(v, ev) {
         finishedToday.delete(finishKey(fresh)); /* 这不算真看完（是换了版才播完的）：切回原来那一版、这一场还在播，就照常接着放 */
       } else {
         currentSlot = fresh; /* 版式、速度、对进度都按新版这一套算 */
-        startVideoSession(fresh, { seek: liveMode ? elapsed : 0 });
+        if (fresh.sound) startSoundSession(fresh, { seek: liveMode ? elapsed : 0 });
+        else startVideoSession(fresh, { seek: liveMode ? elapsed : 0 });
       }
     }
   } else {
@@ -1627,13 +1687,15 @@ function initApp() {
   requestWakeLock();
   tick();
   setInterval(tick, 1000);
-  /* 测试播放：?play=am|pm 从头播放预览（非同步模式） */
-  const want = new URLSearchParams(location.search).get("play");
+  /* 测试播放：?play=am|pm 从头播放预览（非同步模式）；?play=am&t=600 从第 600 秒开始（看正文那一段） */
+  const q = new URLSearchParams(location.search);
+  const want = q.get("play");
   if (want && !isEnded) {
     const slot = VIEW.find((s) => s.id === want);
     if (slot) {
-      showToast(`测试播放：${slot.name}`, "info", 2000);
-      startPlay(slot, { test: true });
+      const t = Math.max(0, parseFloat(q.get("t")) || 0);
+      showToast(`测试播放：${slot.name}` + (t ? `（从 ${Math.floor(t / 60)} 分 ${Math.floor(t % 60)} 秒开始）` : ""), "info", 2000);
+      startPlay(slot, { test: true, seek: t });
     } else {
       showToast(`没有找到场次 "${want}"（可用：${VIEW.map((s) => s.id).join(" / ")}）`, "error", 4000);
     }
@@ -1652,6 +1714,7 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       if (isFinite(Number(ce.beforeMin)) && Number(ce.beforeMin) >= 0) EXTRA_BEFORE_MS = Math.floor(Number(ce.beforeMin)) * 60000;
       if (isFinite(Number(cfg.countShowMax)) && Number(cfg.countShowMax) >= 0) COUNT_SHOW_MAX = Math.floor(Number(cfg.countShowMax)); /* 页面上写的数不超过多少才折着写（不写就是 0：不折，实际多少写多少） */
       readVersion(cfg);
+      readSoundMode(cfg);
       rebuildView();
       initVideoBase(cfg);
       if (window.JJQOffline && !endedNow()) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
@@ -1659,7 +1722,7 @@ fetch(new Request("/config.json", { cache: "no-store" }))
   })
   .catch(() => { /* 离线或缺失：使用默认 */ })
   .finally(() => {
-    if (!VIEW.length) { readVersion(null); rebuildView(); }
+    if (!VIEW.length) { readVersion(null); readSoundMode(null); rebuildView(); }
     initApp();
   });
 
