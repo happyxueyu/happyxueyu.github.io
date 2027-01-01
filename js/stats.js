@@ -29,11 +29,11 @@
   const DEFAULT_SESSIONS = [
     { id: "am", name: "早课", time: "05:30", durationSec: 3738 },
     { id: "pf", name: "晚课1", time: "19:00", durationSec: 3569.62 },
-    { id: "pm", name: "晚课2", time: "20:00", durationSec: 7353 },
+    { id: "pm", name: "晚课", time: "20:00", durationSec: 7353 },
   ];
   const allSessions = () => (cfg && Array.isArray(cfg.schedule) && cfg.schedule.length ? cfg.schedule : DEFAULT_SESSIONS);
   const sessions = () => allSessions().filter((s) => s && s.id).map((s) => ({ id: s.id, name: s.name || s.id }));
-  /* 播放计划里已经取消的场次（2027-01-01 起没有晚课1 了）：以前的记录里还有它，名字照旧写得出来，有数据的日子照旧列出来 */
+  /* 播放计划里已经取消的场次（2027-01-01 起没有晚课1 了；晚课2 改名“晚课”，场次编号没变，以前记录里的晚课2 也跟着叫晚课）：以前的记录里还有晚课1，名字照旧写得出来，有数据的日子照旧列出来 */
   const OLD_SESSIONS = [{ id: "pf", name: "晚课1" }];
   const oldSessions = () => OLD_SESSIONS.filter((o) => !sessions().some((s) => s.id === o.id));
   const sesName = (id) => { const s = sessions().find((x) => x.id === id); return s ? s.name : ((oldSessions().find((x) => x.id === id) || {}).name || "—"); };

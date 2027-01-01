@@ -18,7 +18,7 @@ const DEFAULT_SCHEDULE = [
     durationSec: 3738.13,
   },
   {
-    id: "pm", name: "晚课2", time: "20:00",
+    id: "pm", name: "晚课", time: "20:00",
     videos: ["test-media/pm-i0b.mp4"],
     durationSec: 7352.8,
   },
@@ -36,6 +36,7 @@ let GRACE_MIN = DEFAULT_GRACE_MIN;
 const VERSION_KEY = "jjq_version";
 let versionReady = false; /* 配置读到了、这台设备用的是哪一版定下来了。记人数要等这一步：一进来就选着 F 版的要记成 F 用户 */
 let VERSIONS = [{ id: "D", name: "D 版" }, { id: "F", name: "F 版" }];
+let VERSION_SWITCH = true; /* 要不要 D / F 切换（读清单的时候按 versionSwitch 定） */
 let curVersion = "D";
 let VIEW = []; /* 按当前版本解析后的场次 */
 let countWinStamp = 0; /* 场次 / 版本表每重建一次就加一：记人数的时段（countWindows）跟着重算 */
@@ -44,6 +45,11 @@ function readVersion(cfg) {
   if (cfg && Array.isArray(cfg.versions) && cfg.versions.length) {
     VERSIONS = cfg.versions.filter((v) => v && v.id).map((v) => ({ id: String(v.id), name: v.name || `${v.id} 版` }));
   }
+  /* config.json 里写 "versionSwitch": false：暂时关掉 D / F 切换（2027-01-01 起）——只留默认的那一版（D 版）、人人都放 D 版，
+     “播放版本”那一行不显示；F 版的视频、各版时长这些照旧留在清单里，改回 true（或者把这一项删掉）就恢复，以前选过 F 版的设备也跟着恢复。
+     本机记着的那一版（jjq_version）不动，只是关着的时候不按它放 */
+  VERSION_SWITCH = !(cfg && cfg.versionSwitch === false);
+  if (!VERSION_SWITCH) { const keep = (cfg && cfg.defaultVersion) || VERSIONS[0].id; VERSIONS = VERSIONS.filter((v) => v.id === keep); }
   let saved = "";
   try { saved = localStorage.getItem(VERSION_KEY) || ""; } catch (e) { /* 忽略 */ }
   const def = (cfg && cfg.defaultVersion) || VERSIONS[0].id;
@@ -1390,6 +1396,8 @@ const verBar = document.getElementById("ver-switch");
 const verNow = document.getElementById("ver-now");
 function renderVersionBar() {
   if (!verBar) return;
+  const row = document.getElementById("ver-bar");
+  if (row) row.hidden = VERSIONS.length < 2; /* 只有一版（D / F 切换关着）：这一行不显示 */
   verBar.innerHTML = "";
   for (const v of VERSIONS) {
     const b = document.createElement("button");
@@ -1659,7 +1667,7 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       SCHEDULE = cfg.schedule;
       GRACE_MIN = typeof cfg.graceMin === "number" && cfg.graceMin > 0 ? cfg.graceMin : DEFAULT_GRACE_MIN;
       NOTICES = Array.isArray(cfg.notices) ? cfg.notices : []; /* 公告清单（没有这一项就是没有公告） */
-      const ce = cfg.countExtra && typeof cfg.countExtra === "object" ? cfg.countExtra : {}; /* 开播前几分钟起、给每场多写几个人（不写就是开播前 3 分钟、10 个） */
+      const ce = cfg.countExtra && typeof cfg.countExtra === "object" ? cfg.countExtra : {}; /* 清单里写了才多写：开播前几分钟起、给每场多写几个人 */
       if (isFinite(Number(ce.add)) && Number(ce.add) >= 0) EXTRA_N = Math.floor(Number(ce.add));
       if (isFinite(Number(ce.beforeMin)) && Number(ce.beforeMin) >= 0) EXTRA_BEFORE_MS = Math.floor(Number(ce.beforeMin)) * 60000;
       readVersion(cfg);
@@ -1681,7 +1689,7 @@ fetch(new Request("/config.json", { cache: "no-store" }))
    这样每人每场只算一次、算在他当前选的版本上，D + F 永远等于总人数。 */
 /* 记人数的时段（这会儿进来的人算哪一场的）：早课 04:30 起、晚课2 18:00 起，一直到这一场播完（D / F 两版里较长的那一版播完为准）；
    没写在 COUNT_OPEN 里的场次从前一场播完起算，一直到自己播完。
-   2027-01-01 起没有晚课1 了（config.json 里去掉了），只有早课和晚课2 两场；pf 留在这里，以后要恢复晚课1 的话它还是从 18:00 起记。
+   2027-01-01 起没有晚课1 了（config.json 里去掉了），只有早课和晚课（20:00，以前的晚课2）两场；pf 留在这里，以后要恢复晚课1 的话它还是从 18:00 起记。
    场次时间、各版总长都取自 config.json（没取到就用内置默认）。一律按 counterNow() 算（见下面“时钟”） */
 const COUNT_OPEN = { am: "04:30", pf: "18:00", pm: "18:00" };
 let countWinCache = null; /* 算好的某一天的时段：{ stamp, day, list } */
@@ -1708,11 +1716,11 @@ function countWindows(day) {
 }
 /* 看课页面上，场次那一行里写着的总人数（“05:30 早课 12人”）：每场只写一个总数，不分 D / F。只是显示；计数服务里、后台页上还是实际的数
    （切到 F、切回 D 的次数照旧记，后台页用）。下面原来那张“早课：x人，其中D用户x人，F用户x人”的表已经取消。
-   开播前 EXTRA_BEFORE 分钟起，页面给这一场多写 EXTRA_N 个人（config.json 的 countExtra 可以改，不写就是 10 个、开播前 3 分钟）。
-   和原来一样固定多写 10 个：页面上的数减 10 就是实际人数。这一场还没人来也照写（比如“10人”）；还没到开播前那几分钟、又没人来，写“—” */
-let EXTRA_N = 10;
+   实际多少人就写多少。config.json 里写了 countExtra（add 几个、beforeMin 开播前几分钟）的话，开播前那几分钟起才给这一场多写几个；
+   2027-01-01 起不写了（以前固定多写 10 个）。这一场今天还没人来，写“—” */
+let EXTRA_N = 0; /* 不多写 */
 let EXTRA_BEFORE_MS = 3 * 60000;
-/* 这一刻这一场多写几个（到了开播前 EXTRA_BEFORE 分钟就是 EXTRA_N，之前是 0） */
+/* 这一刻这一场多写几个（EXTRA_N 是 0 就一直是 0；不然到了开播前 EXTRA_BEFORE 分钟就是 EXTRA_N） */
 function countExtraNow(sid, now) {
   const s = SCHEDULE.find((x) => x.id === sid);
   if (!s || !EXTRA_N) return 0;
