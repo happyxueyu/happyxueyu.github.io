@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v94";
+const CACHE = "jjq-toolbox-v95";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -15,6 +15,7 @@ const PRECACHE = [
   "./manifest.json",
   "./icons/lotus-192.png",
   "./icons/lotus-512.png",
+  "./icons/lotus-flat-192.png",   /* 待机画面上的小莲花（只有花、透明底，2027-01-02） */
   "./css/style.css",
   "./css/admin.css",
   "./js/app.js",

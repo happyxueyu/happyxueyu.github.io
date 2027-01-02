@@ -147,9 +147,9 @@ a:hover { text-decoration: underline; }
 #player-standby img {
   width: 88px;
   height: 88px;
-  border-radius: 18px;
-  box-shadow: 0 8px 22px rgba(72, 52, 20, 0.28);
   margin-bottom: 6px;
+  /* 2027-01-02 用户：“不要做成这种按键样式的，直接铺平，平面化，即不要拿个框边”——图换成只有花、透明底的
+     icons/lotus-flat-192.png，圆角和阴影都去掉了（原来 18px 圆角 + 一圈阴影），花平平地铺在待机画面的黄底上 */
 }
 #sb-label { font-size: 14px; font-weight: 600; opacity: 0.85; }
 #sb-name { font-size: 17px; font-weight: 700; }
