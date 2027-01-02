@@ -1167,6 +1167,7 @@
      nw = 这一列不折行（日期、时间、数字）；没标的列宽度不够时可以折成两行 */
   const devCols = (now) => [
     { t: "日期", raw: (r) => r.day, cell: (r) => r.day, nw: true },
+    { t: "昵称", raw: (r) => r.name || "", cell: (r) => r.name || "—", nw: true }, /* 观众在播放页上填的昵称（2027-01-02 起；云端记录里带着 name） */
     { t: "终端类型", raw: devType, cell: devType },
     { t: "地区", raw: devRegion, cell: devRegion, view: devRegionShort },
     { t: "登入时间", raw: (r) => r.first, cell: (r) => hms(r.first), nw: true },
@@ -1282,7 +1283,7 @@
     if ((f.t && r.t !== f.t) || (f.o && r.o !== f.o) || (f.b && r.b !== f.b) || (f.n && r.n !== f.n) || (f.v && r.v !== f.v)) return false;
     if (f.pre && preGroup(r) !== f.pre) return false;
     const kw = f.kw.trim().toLowerCase();
-    if (kw && ![r.p, r.ci, r.i, r.t, r.o, r.b, r.s, r.n, r.v].join(" ").toLowerCase().includes(kw)) return false;
+    if (kw && ![r.p, r.ci, r.i, r.t, r.o, r.b, r.s, r.n, r.v, r.name].join(" ").toLowerCase().includes(kw)) return false; /* 关键字也能搜昵称 */
     return true;
   }
 
@@ -1369,7 +1370,7 @@
   }
   /* 场次的名字：播放计划里有的用名字；计划里已经没有的（比如以前放过的场次）就直接写编号 */
   const sesLabel = (sid) => (sessions().some((s) => s.id === sid) || oldSessions().some((o) => o.id === sid) ? sesName(sid) : sid);
-  const DEV_KEYS = ["id", "first", "last", "t", "o", "b", "p", "ci", "i", "n", "s", "v", "st", "pre", "preN", "preT", "why", "spd"];
+  const DEV_KEYS = ["id", "name", "first", "last", "t", "o", "b", "p", "ci", "i", "n", "s", "v", "st", "pre", "preN", "preT", "why", "spd"]; /* name：观众填的昵称 */
   /* 一场里的一行 = 哪一天、哪一场、这场里的情况（几点进来、看了多久……），再加上这台设备的属性（类型、地区、预存……） */
   function sessionRows(days, now) {
     const out = [];
@@ -1416,6 +1417,7 @@
   const sesCols = (now) => [
     { t: "日期", raw: (x) => x.day, cell: (x) => x.day, nw: true },
     { t: "场次", raw: (x) => x.sid, cell: (x) => (x.legacy ? (x.sid ? sesLabel(x.sid) + "（整天合并）" : "（整天合并）") : sesLabel(x.sid)), nw: true },
+    { t: "昵称", raw: (x) => x.name || "", cell: (x) => x.name || "—", nw: true },
     { t: "终端类型", raw: devType, cell: devType },
     { t: "地区", raw: devRegion, cell: devRegion, view: devRegionShort },
     { t: "进入时间", raw: (x) => x.f, cell: (x) => hms(x.f), nw: true },
