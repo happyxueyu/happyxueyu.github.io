@@ -15,7 +15,7 @@
   const stage = $("stage"), wrap = $("stage-wrap"), bgA = $("bgA"), bgB = $("bgB");
   const sub = $("sub"), num = $("num"), ssub = $("ssub"), snum = $("snum"), carrier = $("carrier");
   const stEl = $("st"), seekEl = $("seek"), startBtn = $("start"), unmuteBtn = $("unmute");
-  const V = "v2"; /* 清单、程序、样式、照片换了就改它（手机上好取新的）。v2：2027-01-02 回向 5 张换成荷花实景图、最后一页的莲花换成图标上的花 */
+  const V = "v3"; /* 清单、程序、样式、照片换了就改它（手机上好取新的）。v2：2027-01-02 回向 5 张换成荷花实景图、最后一页的莲花换成图标上的花；v3：2027-01-02 回向 8 张的字全部改成直接写的（白边加粗、大小和间隔照原视频） */
 
   const SESSIONS = {
     am: { name: "早课", cues: "cues/am.json", mp4: "am.mp4", m4a: "" },
