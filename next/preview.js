@@ -22,7 +22,7 @@
     pm: { name: "晚课", cues: "cues/pm.json", mp4: "pm.mp4", m4a: "pm.m4a" },
   };
   const MAIN_BG = "img/main-bg.jpg";       /* 正文背景：音频页那张宽图本身（test-media/audio-bg.jpg 同一份文件拷过来：横向拉宽的菩萨、云海、顶上的字）；地址带号 ?v5（v5：2027-01-02 右下角原来放二维码的那一块（fix_qr3.py）、左下角原来放数字的那一块（fix_left2.py）都和周围的云海融在一起了） */
-  const MAIN_ANIM = "img/main-anim.webp";  /* …上面盖的那层会动的：菩萨和云海一个像素不动，光的变化取原动图每一帧的（一亮一暗、顶上不截断、字和像不闪），见 make_anim_bg5.py；地址带号 ?v5（v5：2027-01-02 换成修过的静态图当底子，光往左右两边延出去和云海接上，make_anim_bg6.py）。都放在 next/img 里好一起传到腾讯云 */
+  const MAIN_ANIM = "img/main-anim.webp";  /* …上面盖的那层会动的：菩萨和云海一个像素不动，光的变化取原动图每一帧的（一亮一暗、顶上不截断、字和像不闪），见 make_anim_bg5.py；地址带号 ?v6（v6：光和原来那版一样、底子换成修过的静态图，make_anim_bg7.py；中间试过一版把光往两边延出去的，用户不要）。都放在 next/img 里好一起传到腾讯云 */
   /* ---------- 文件来源（声音、图片、对时清单）：腾讯云的存储在前（国内快），GitHub（本站）在后兜底，和正式播放页一个做法 ----------
      · 腾讯云上一个文件取不到、或者声音文件 25 秒读不到头 → 这台设备半小时内直接用 GitHub（记在本机 next_cosBadAt）。
      · 苹果设备（iPhone / iPad）只用 GitHub：苹果浏览器把腾讯云默认地址的视频当成下载，正式页也是这样处理的。
@@ -134,7 +134,7 @@
       a.className = "anim";
       a.alt = "";
       a.addEventListener("load", () => { if (a.naturalWidth > 0) a.classList.add("on"); }, { once: true });
-      a.src = url(MAIN_ANIM + "?v5");
+      a.src = url(MAIN_ANIM + "?v6");
       el.appendChild(a);
     } else {
       el.className = "bg" + (sc.img.indexOf("sky-") === 0 ? " kb" : "");
@@ -292,7 +292,7 @@
     while (k > 0 && scenes[k].t > t) k -= 1;
     for (let j = 0; j < scenes.length; j++) {
       const sc = scenes[(k + j) % scenes.length];
-      if (sc.img === "main") { loadImg(MAIN_BG + "?v5"); loadImg(MAIN_ANIM + "?v5"); } else loadImg("img/" + sc.img + "?" + V);
+      if (sc.img === "main") { loadImg(MAIN_BG + "?v5"); loadImg(MAIN_ANIM + "?v6"); } else loadImg("img/" + sc.img + "?" + V);
       if (j === 0) { loadImg("img/lines." + (webp ? "webp" : "png") + "?" + V); loadImg("img/nums." + (webp ? "webp" : "png") + "?" + V); }
     }
   }
