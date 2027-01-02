@@ -17,7 +17,7 @@ window.JJQDev = (function () {
   const TICK_MS = 30000;        /* 多久看一次"正在不在播" */
   const BEAT_EVERY = 2;         /* 在播时每看两次报一次（约 1 分钟） */
   const IDLE_EVERY = 20;        /* 没在播时每看二十次报一次（约 10 分钟） */
-  const IDLE_ONLINE_EVERY = 4;  /* 没在播、但填了昵称（要上在线名单）：每看四次报一次（约 2 分钟） */
+  const IDLE_ONLINE_MS = 90000;  /* 没在播、但填了昵称（要上在线名单）：隔这么久报一次，按真实时间算、不看次数（电脑上页面在后台标签里时，浏览器会把定时器放慢到一分钟一次） */
   const WAIT_MS = 400;          /* 画面停了超过这么久，算一次卡顿 */
   const stub = { probe() { /* 地址没配好：什么都不做 */ } };
   const okUrl = /^https:\/\/[a-z0-9.-]+\.tencentscf\.com\//i.test(ENDPOINT) || /^http:\/\/127\.0\.0\.1:\d+\//.test(ENDPOINT); /* 后一种只在本机测试时用 */
@@ -170,7 +170,7 @@ window.JJQDev = (function () {
     if (on !== wasPlaying) { wasPlaying = on; send(""); } /* 开始播 / 停下来：立刻报一次 */
     /* 在播时每看两次报一次（约 1 分钟）；没在播时 10 分钟报一次就够，填了昵称（要上在线名单）的 2 分钟一次；
        页面在后台又没在播：不报（切走时已经报过） */
-    else if (on ? ticks % BEAT_EVERY === 0 : (!document.hidden && ticks % (nick() ? IDLE_ONLINE_EVERY : IDLE_EVERY) === 0)) send("");
+    else if (on ? ticks % BEAT_EVERY === 0 : idleDue()) send("");
   }
 
   /* ---------- 记数：卡住/重连/切换线路/本机副本出错、首帧用时、画面等待 ---------- */
@@ -201,11 +201,24 @@ window.JJQDev = (function () {
     });
   }
 
-  /* 关掉或切到后台：把还没报的数发出去（尽最大努力）；切回来马上再报一次，后台好把它算回"在线" */
-  function leave() { if (seq > 0 || ticks > 0) send("leave", true); }
+  /* 没在播时报到的节奏：没填昵称的老规矩（每看二十次、页面在后台不报）；填了昵称的隔 IDLE_ONLINE_MS 报一次，页面在后台也报 */
+  function idleDue() {
+    if (!nick()) return !document.hidden && ticks % IDLE_EVERY === 0;
+    return Date.now() - lastSentAt >= IDLE_ONLINE_MS;
+  }
+  /* 关掉页面：把还没报的数发出去（尽最大努力），云端据此把它从在线名单里去掉。
+     切到后台不算离开（用户 2027-01-02 晚上：电脑上一直开着页面、切到别的窗口就显示下线了）：切走只把数报一次，
+     页面在后台还接着报到（电脑上浏览器只是把定时器放慢；手机上切走以后系统会让页面睡着、报不了到，几分钟以后自然算离开）；切回来马上再报一次。
+     页面为自己刷新换新版（js/app.js 的 swTryReload 会先记一个 jjq_reloading）：也不报离开，不然别人会看到它“下线了”又“上线了” */
+  function leave() {
+    let reloading = false;
+    try { reloading = sessionStorage.getItem("jjq_reloading") === "1"; } catch (e) { /* 忽略 */ }
+    if (seq > 0 || ticks > 0) send(reloading ? "" : "leave", true);
+  }
+  try { sessionStorage.removeItem("jjq_reloading"); } catch (e) { /* 忽略 */ }
   window.addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) leave();
+    if (document.hidden) { if (seq > 0 || ticks > 0) send("", true); }
     else if (seq > 0) send("");
   });
 

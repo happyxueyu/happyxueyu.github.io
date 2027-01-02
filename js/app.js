@@ -2130,7 +2130,7 @@ function swTryReload() {
   if (!swReloadPending || swReloaded) return;
   if (!swSafeNow()) return;
   swReloaded = true;
-  try { sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+  try { sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now())); sessionStorage.setItem("jjq_reloading", "1"); } catch (e) { /* 忽略 */ } /* jjq_reloading：js/devstat.js 看到它就不报“离开” */
   location.reload();
 }
 /* 有新版开始装：让后台预存视频先停一停，把线路让给新版的 25 个小文件（视频也从本站取、或者网慢的时候，
