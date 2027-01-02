@@ -148,8 +148,9 @@ a:hover { text-decoration: underline; }
   width: 88px;
   height: 88px;
   margin-bottom: 6px;
-  /* 2027-01-02 用户：“不要做成这种按键样式的，直接铺平，平面化，即不要拿个框边”——图换成只有花、透明底的
-     icons/lotus-flat-192.png，圆角和阴影都去掉了（原来 18px 圆角 + 一圈阴影），花平平地铺在待机画面的黄底上 */
+  /* 2027-01-02 用户：“不要做成这种按键样式的，直接铺平，平面化，即不要拿个框边”——圆角和阴影都去掉了（原来 18px 圆角 + 一圈阴影）。
+     图还是 icons/lotus-192.png（用户：“图标就用这个放待机页面上……这个跟背景色是一样的呀”）：它的黄底和待机画面的底色是同一种黄（#f9da57），
+     看不出方块的边，花就平平地铺在上面。中间试过换成只有花、透明底的 lotus-flat-192.png，用户不要 */
 }
 #sb-label { font-size: 14px; font-weight: 600; opacity: 0.85; }
 #sb-name { font-size: 17px; font-weight: 700; }
