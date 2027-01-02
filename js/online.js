@@ -19,7 +19,7 @@ window.JJQOnline = (function () {
   const NICK_MAX = 8;            /* 昵称最多几个字 */
   const CHG_KEY = "jjq_nick_chg"; /* 这个昵称已经改过几次（记在这台手机上；云端也记着） */
   const MAX_CHANGES = 3;          /* 最多能改几次 */
-  const POLL_MS = 60000;         /* 多久取一次名单 */
+  const POLL_MS = 30000;         /* 多久取一次名单（用户 2027-01-02 晚上选的 30 秒：走进 / 离开要第一时间看到） */
   const STALE_MS = 240000;       /* 名单是这么久以前整理的：写“—”（云端没人的时候 2 分钟也会重写一次） */
   const SHOW_MS = 4000;          /* 每条上线/下线提示停多久 */
   const DROP_MS = 180000;        /* 攒了这么久还没显示的提示就不要了（开播前一下来很多人，不追旧账） */
@@ -187,15 +187,18 @@ window.JJQOnline = (function () {
     saveName(v);
     hideDialog();
     renderMe();
-    if (enabled) { clearTimeout(pollTimer); poll(); }
     runWaiters();
-    if (!changed || !window.JJQDev || !JJQDev.rename) return;
-    if (!before) { try { JJQDev.rename(); } catch (e) { /* 忽略 */ } return; }  /* 第一次填名字：报上去就行，不算改 */
-    /* 改名：报上去，看云端认不认（它记着改过几次） */
+    /* 先把名字报上去，报完（云端已经把名单换成新名字）再去取名单：自己页面上“现在在线”里立刻就是新名字（用户 2027-01-02 晚上） */
+    const refresh = () => { if (enabled) { clearTimeout(pollTimer); poll(); } };
+    if (enabled) { clearTimeout(pollTimer); schedule(POLL_MS); }
+    if (!changed || !window.JJQDev || !JJQDev.rename) { refresh(); return; }
     let p = null;
     try { p = JJQDev.rename(); } catch (e) { p = null; }
-    if (!p || typeof p.then !== "function") { saveChanges(changes() + 1); toast("昵称已改为 " + v); return; }
+    if (!before) { if (p && typeof p.then === "function") p.then(refresh, refresh); else refresh(); return; }  /* 第一次填名字：报上去就行，不算改 */
+    /* 改名：报上去，看云端认不认（它记着改过几次） */
+    if (!p || typeof p.then !== "function") { saveChanges(changes() + 1); toast("昵称已改为 " + v); refresh(); return; }
     p.then((j) => {
+      refresh();
       if (j && j.ok && typeof j.name === "string" && j.name && j.name !== v) { /* 云端不认（改的次数用完了）：改回去 */
         saveName(j.name); saveChanges(MAX_CHANGES); renderMe(); toast("昵称最多只能改 " + MAX_CHANGES + " 次，已经改满了，还是叫 " + j.name);
         return;
