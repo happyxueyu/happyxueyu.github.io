@@ -45,7 +45,7 @@ a:hover { text-decoration: underline; }
 .page {
   max-width: 680px;
   margin: 0 auto;
-  padding: 22px 16px 44px; /* 底部留出贴底那行说明的高度 */
+  padding: 22px 16px calc(44px + var(--ob-h)); /* 底部留出贴底那行说明的高度；开着在线名单时再多留它那两行的高度（--ob-h，js/online.js 量的） */
   text-align: center;
 }
 
@@ -857,7 +857,7 @@ html.is-ended body > *:not(#ended) { display: none !important; }
     align-items: center;
     min-height: 100vh;
     min-height: 100dvh;
-    padding: var(--p-pad-top) var(--p-pad-x) calc(var(--p-foot) + env(safe-area-inset-bottom, 0px));
+    padding: var(--p-pad-top) var(--p-pad-x) calc(var(--p-foot) + env(safe-area-inset-bottom, 0px) + var(--ob-h));
     overflow-x: hidden;
   }
   #site-title { font-size: var(--p-title); line-height: 1.3; }
@@ -924,4 +924,151 @@ html.is-ended body > *:not(#ended) { display: none !important; }
   #visit-count { padding: 3px 10px 2px; line-height: 1.3; }
   #visit-count > .u-row > * { padding: 0; }
   #note { padding: 3px 10px; }
+}
+
+
+/* ---------- 在线名单（昵称）：最下面两行 + 点开的名单 + 填昵称的小框（2027-01-02 起，程序 js/online.js）----------
+   两行贴在最下面那行说明（#note）的上面：--ob-note 是那行说明的高度、--ob-h 是这两行的高度，都由 js/online.js 量了写进来；
+   在线名单没开的时候 --ob-h 是 0，页面和原来一模一样。矮屏幕手机（高 560 像素以内）只留一行：上线/下线的提示不显示，人数照样有。 */
+:root { --ob-h: 0px; --ob-note: 37px; }
+#online-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--ob-note);
+  z-index: 29;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 10px 5px;
+  background: rgba(11, 14, 23, 0.88);
+  backdrop-filter: blur(6px);
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+#ob-ticker {
+  min-height: 17px;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ob-ticker.join { color: var(--ok); }
+#ob-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 680px;
+}
+#ob-me, #ob-count {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  padding: 3px 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#ob-me { flex: none; color: var(--accent-2); }
+#ob-me b { font-weight: 700; }
+#ob-me.no-edit .ob-pen { display: none; } /* 昵称改满 3 次：“✎”没了 */
+#ob-me.no-edit { color: var(--text); }
+#ob-count { flex: 1 1 auto; text-align: right; }
+#ob-count b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ob-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+  vertical-align: 1px;
+}
+#ob-names { color: var(--muted); }
+#ob-list {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--ob-note) + var(--ob-h));
+  z-index: 29;
+  max-height: 40vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 16px 12px;
+  background: rgba(11, 14, 23, 0.96);
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.obl-head { font-weight: 700; margin-bottom: 4px; }
+.obl-names { word-break: break-all; }
+/* 小提示的位置抬高一点，别被这两行盖住 */
+body.has-online #toast-container { bottom: calc(52px + var(--ob-h)); }
+/* 填昵称的小框：盖住整个页面（没填不能播，所以不能点外面关掉） */
+#nick-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+.nd-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 22px 18px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: #151a2b;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+.nd-title { font-size: 20px; font-weight: 800; color: var(--accent-2); margin-bottom: 6px; }
+.nd-text { font-size: 13.5px; line-height: 1.5; color: var(--muted); margin-bottom: 14px; }
+#nd-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#nd-input:focus { border-color: var(--accent-2); }
+.nd-err { min-height: 18px; margin: 4px 0 6px; font-size: 12.5px; color: var(--danger); }
+#nd-ok {
+  width: 100%;
+  padding: 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-2);
+  color: var(--bg-0);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 520px) and (max-height: 560px) {
+  #ob-ticker { display: none; } /* 最矮的那种手机：只留一行 */
 }

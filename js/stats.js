@@ -359,7 +359,7 @@
     if (!cfg) { box.textContent = "当前配置：读取失败（显示的是上一次的结果）"; return; }
     const bases = Array.isArray(cfg.videoBase) && cfg.videoBase.length ? cfg.videoBase : [""];
     const name = (b) => (b ? "腾讯云 " + b.replace(/^https?:\/\//, "").replace(/\/+$/, "") : "本站（GitHub）");
-    box.textContent = `当前配置：视频来源 ${bases.map((b, i) => `${i + 1}. ${name(b)}`).join(" → ")}（前面的出问题会自动换下一个）；视频预下载（存到观众手机里）：${!cfg.offline || cfg.offline.enabled !== false ? "已开启" : "已关闭"}${cfg.offline && cfg.offline.wifiOnly ? "（仅 Wi-Fi）" : ""}`;
+    box.textContent = `当前配置：视频来源 ${bases.map((b, i) => `${i + 1}. ${name(b)}`).join(" → ")}（前面的出问题会自动换下一个）；视频预下载（存到观众手机里）：${!cfg.offline || cfg.offline.enabled !== false ? "已开启" : "已关闭"}${cfg.offline && cfg.offline.wifiOnly ? "（仅 Wi-Fi）" : ""}；在线名单（昵称）：${cfg.online === true ? "开" : "关"}`;
     fillSessions();
   }
 
@@ -881,6 +881,134 @@
       box.appendChild(el("span", keyMsg));
     }
   }
+
+  /* ---------- 现在在线（昵称）：接收程序每分钟整理一份名单（GET /online，不用口令）；拉黑 / 解除要管理口令 ----------
+     名单 {ok, t, n, u: [[设备编号前 6 位, 昵称], …]}；拉黑清单 {ids, names, words}（按设备、按昵称、按词），整份换掉 */
+  const ONLINE_MS = 60000;
+  const online = { u: [], t: 0, at: 0, err: "", blk: null, blkErr: "", busy: false, calls: 0, rounds: 0 };
+  async function fetchOnline() {
+    const ac = new AbortController();
+    const tm = setTimeout(() => ac.abort(), 8000); /* 接收程序不回应就放弃，绝不卡住 */
+    try {
+      const j = await (await fetch(API + "/online", { cache: "no-store", signal: ac.signal })).json();
+      if (!j || j.ok !== true || !Array.isArray(j.u)) throw new Error("bad");
+      online.u = j.u.filter((x) => Array.isArray(x) && typeof x[1] === "string").map((x) => [String(x[0] || ""), x[1]]);
+      online.t = Number(j.t) || 0;
+      online.at = Date.now();
+      online.err = "";
+    } catch (e) {
+      online.err = "取不到名单（接收程序没回应）";
+    } finally { clearTimeout(tm); }
+    online.calls += 1;
+  }
+  const cleanBlock = (j) => {
+    const arr = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : []);
+    const ids = arr(j && j.ids).map((x) => x.toLowerCase()).filter((x) => /^[0-9a-f]{6}$/.test(x));
+    return { ids: Array.from(new Set(ids)), names: Array.from(new Set(arr(j && j.names))), words: Array.from(new Set(arr(j && j.words))) };
+  };
+  async function fetchBlock() {
+    if (!apiKey) { online.blk = null; return; }
+    const res = await api("/online/block");
+    if (res.status === 401) { online.blkErr = "口令不对：拉黑没做，到“查询统计”那页重新填一次口令"; return; }
+    if (!res.ok) { online.blkErr = online.blk ? "" : "拉黑清单没读到（接收程序没回应）"; return; }
+    online.blk = cleanBlock(res.j);
+    online.blkErr = "";
+  }
+  /* 整份换掉拉黑清单（页面上的 ✕ / 解除 / 加词都走这里）；成功以后马上重读一次名单 */
+  async function setBlock(next) {
+    if (online.busy) return;
+    online.busy = true;
+    renderOnline();
+    const res = await apiPost("/online/block", next);
+    online.busy = false;
+    if (!res.ok) { online.blkErr = res.status === 401 ? "口令不对：没存上" : "没存上（接收程序没回应），稍后再试"; renderOnline(); return; }
+    online.blk = cleanBlock(res.j);
+    online.blkErr = "";
+    await fetchOnline();
+    renderOnline();
+  }
+  const inBlock = (id, name) => {
+    const b = online.blk;
+    if (!b) return false;
+    return (id && b.ids.includes(id)) || b.names.includes(name) || b.words.some((w) => w && name.includes(w));
+  };
+  function unblockBtn(key, fn, title) {
+    const u = el("button", key + "（解除）", "btn btn-mini ol-un");
+    u.type = "button";
+    u.title = "解除 " + title;
+    u.dataset.key = key;
+    u.disabled = online.busy;
+    u.addEventListener("click", fn);
+    return u;
+  }
+  function renderOnline() {
+    const box = $("now-online"), foot = $("online-foot");
+    if (!box || !foot) return;
+    box.textContent = "";
+    foot.textContent = "";
+    if (!apiOk) { box.appendChild(el("span", "接收程序还没建好。", "muted")); status("online-status", ""); return; }
+    if (!online.at && !online.err) { status("online-status", "读取中…"); return; }
+    const b = online.blk;
+    const shown = online.err ? [] : online.u.filter(([id, name]) => !inBlock(id, name));
+    status("online-status", online.err ? online.err : "更新于 " + new Date(online.at).toTimeString().slice(0, 8) + "（每分钟一次）");
+    if (online.err) {
+      box.appendChild(el("span", online.err, "muted"));
+    } else {
+      const n = el("span", "现在 " + shown.length + " 人", "ol-n");
+      if (online.u.length !== shown.length) n.textContent += "（另有 " + (online.u.length - shown.length) + " 人已被拉黑，或名字带屏蔽词）";
+      box.appendChild(n);
+      if (!shown.length) box.appendChild(el("span", "一个人都没有（没到上课的时候很正常）。", "muted"));
+      shown.forEach(([id, name]) => {
+        const chip = el("span", null, "ol-chip");
+        chip.appendChild(el("span", name));
+        if (apiKey && b) {
+          const x = el("button", "✕", "ol-x");
+          x.type = "button";
+          x.title = "拉黑“" + name + "”：名单里不再显示这个人";
+          x.dataset.name = name;
+          x.disabled = online.busy || b.names.includes(name) || (id && b.ids.includes(id));
+          x.addEventListener("click", () => { setBlock({ ids: b.ids, names: b.names.concat([name]), words: b.words }); });
+          chip.appendChild(x);
+        }
+        box.appendChild(chip);
+      });
+    }
+    if (apiKey && b) {
+      foot.appendChild(el("span", "已拉黑："));
+      if (!b.names.length && !b.ids.length && !b.words.length) foot.appendChild(el("span", "没有", "muted"));
+      b.names.forEach((name) => foot.appendChild(unblockBtn(name, () => setBlock({ ids: b.ids, names: b.names.filter((x) => x !== name), words: b.words }), "昵称“" + name + "”")));
+      b.ids.forEach((id) => foot.appendChild(unblockBtn(id, () => setBlock({ ids: b.ids.filter((x) => x !== id), names: b.names, words: b.words }), "设备 " + id)));
+      b.words.forEach((w) => foot.appendChild(unblockBtn(w, () => setBlock({ ids: b.ids, names: b.names, words: b.words.filter((x) => x !== w) }), "词“" + w + "”")));
+      const word = el("input");
+      word.id = "ol-word";
+      word.type = "text";
+      word.placeholder = "加一个屏蔽词";
+      word.maxLength = 12;
+      word.autocomplete = "off";
+      const add = el("button", "加词", "btn btn-mini");
+      add.id = "ol-word-add";
+      add.type = "button";
+      add.disabled = online.busy;
+      const go = () => { const w = word.value.trim(); if (!w) return; word.value = ""; setBlock({ ids: b.ids, names: b.names, words: b.words.concat([w]) }); };
+      add.addEventListener("click", go);
+      word.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      foot.append(el("span", "屏蔽词（名字里带它的，名单里显示成“同学”）："), word, add);
+    } else if (apiKey) {
+      foot.appendChild(el("span", online.blkErr || "拉黑清单：读取中…", online.blkErr ? "err-text" : "muted"));
+    } else {
+      foot.appendChild(el("span", "要拉黑谁：先到“查询统计”那页填一次管理口令，这里名字旁边才有 ✕。", "muted"));
+    }
+    if (online.blkErr && apiKey && b) foot.appendChild(el("span", online.blkErr, "err-text"));
+    window.__jqOnline = { n: shown.length, names: shown.map((x) => x[1]), t: online.t, err: online.err, calls: online.calls, block: b ? JSON.parse(JSON.stringify(b)) : null, busy: online.busy, blkErr: online.blkErr };
+  }
+  async function loadOnline() {
+    if (!$("now-online")) return;
+    online.rounds += 1;
+    await fetchOnline();
+    if (apiKey && (!online.blk || online.rounds % 5 === 1)) await fetchBlock(); /* 清单每 5 轮重读一次（在别的电脑上改过也看得到） */
+    renderOnline();
+  }
+  window.__jqOnlineLoad = loadOnline; /* 测试用：马上读一轮（window.__jq 在后面才建，这里不能碰它） */
 
   /* ==========================================================
      标签页二：查询统计
@@ -1421,5 +1549,6 @@
   setTimeout(() => loop(DAY_MS, loadDay), 2000);
   setTimeout(() => loop(DAILY_MS, syncDaily), 3000);
   setTimeout(() => loop(LINE_MS, loadTimeline), 6000);
+  setTimeout(() => loop(ONLINE_MS, loadOnline), 9000);
   setTimeout(() => loop(3600000, loadConfig), 3600000);
 })();

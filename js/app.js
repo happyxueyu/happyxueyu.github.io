@@ -54,6 +54,17 @@ function readSoundMode(cfg) {
   else if (w === "0") SOUND_MODE = false;
 }
 
+/* ---------- 在线名单（昵称）的总开关（程序在 js/online.js）----------
+   清单最外面写 "online": true 才开：第一次打开先填昵称、不填不播；最下面显示“现在在线”和上线、下线的提示。
+   不写或者 false：整块不显示、不拦播放。网址后面 ?online=1 / ?online=0 临时指定（手机上试、或者万一要绕开它的时候用）。
+   首页（老地址）那一页没有这一块的标记，照旧。 */
+let ONLINE_ON = false;
+/* 没填昵称就不播（用户 2027-01-02 定的“如果不填就不能播放”）。只有在线名单开着、而且昵称框真的开着还没填的时候才算“没准备好”；
+   在线名单那一块没加载、出了毛病，一律当作准备好 —— 宁可照常能播 */
+function nickReady() {
+  try { return !window.JJQOnline || JJQOnline.ready(); } catch (e) { return true; }
+}
+
 function readVersion(cfg) {
   if (cfg && Array.isArray(cfg.versions) && cfg.versions.length) {
     VERSIONS = cfg.versions.filter((v) => v && v.id).map((v) => ({ id: String(v.id), name: v.name || `${v.id} 版` }));
@@ -159,6 +170,7 @@ const stripFreezeCv = document.getElementById("strip-freeze");
 let media = video;                 // 当前承载播放的元素
 let playing = false;               // 本页面正在播一场
 let liveMode = false;              // 本场是否为直播同步模式
+let testMode = false;              // 本场是否为 ?play= 测试播放：不记“已播完”（不然放到点的时候这一场就不播了）、不报“播完”
 let sessionStartMs = 0;            // 本场的墙钟开播时刻
 let currentSlot = null;
 let wakeLock = null;
@@ -515,7 +527,7 @@ function finishKey(slot) { return slot.id + "_" + dayKey(); }
 
 /* ---------- 定时检查（直播式：直播时段进场一律加入同步） ---------- */
 function checkSchedule() {
-  if (playing || isEnded) return;
+  if (playing || isEnded || !nickReady()) return; /* 没填昵称：先不播（填好以后下一次检查就从当前进度接着播） */
   const live = liveSession();
   if (!live) return;
   if (finishedToday.has(finishKey(live.slot))) return; /* 本场已放完，不再重播 */
@@ -670,6 +682,7 @@ async function startPlay(slot, opts = {}) {
   playing = true;
   currentSlot = slot;
   liveMode = !!opts.live;
+  testMode = !!opts.test;
   sessionStartMs = opts.live ? slotDate(slot).getTime() : Date.now();
   if (!opts.test) markPlayed(slot);
   joinStartedAt = Date.now();
@@ -1274,8 +1287,8 @@ function finishSession() {
   clearInterval(prerollWatchTimer);
   standbyArmedIdx = -1;
   clearStripFreeze();
-  if (currentSlot) finishedToday.add(finishKey(currentSlot));
-  if (currentSlot && window.JJQReport && (Date.now() - sessionStartMs) / 1000 >= sessionDurationSec(currentSlot) - 5) JJQReport.finished(currentSlot.id);
+  if (currentSlot && !testMode) finishedToday.add(finishKey(currentSlot)); /* 测试播放不算：这一页开着放到点，正式那一场照常要播 */
+  if (currentSlot && !testMode && window.JJQReport && (Date.now() - sessionStartMs) / 1000 >= sessionDurationSec(currentSlot) - 5) JJQReport.finished(currentSlot.id);
   playing = false;
   liveMode = false;
   currentSlot = null;
@@ -1538,9 +1551,12 @@ function updateUI() {
     const start = slotDate(slot).getTime();
     const inWindow = now.getTime() >= start && now.getTime() <= start + (slot.durationSec || Infinity) * 1000;
     let state = "已播完";
-    if (slot === upcoming) state = "下一场";
+    /* 正在播的这一场最先认（?play= 测试播放不到点也写“播放中”——用户 2027-01-02 下午：测试播放晚课时那一行还写着待播放）；
+       本页已经放完的那一场，窗口还没走完也不写“播放中” */
+    if (playing && currentSlot === slot) state = "播放中";
+    else if (slot === upcoming) state = "下一场";
     else if (now.getTime() < start) state = "待播放";
-    else if (inWindow || (playing && currentSlot === slot)) state = "播放中";
+    else if (inWindow && !finishedToday.has(finishKey(slot))) state = "播放中";
     if (row.dataset.state === state) continue; /* 状态没变就不动页面 */
     row.dataset.state = state;
     row.querySelector(".slot-state").textContent = state;
@@ -1695,8 +1711,13 @@ function initApp() {
     const slot = VIEW.find((s) => s.id === want);
     if (slot) {
       const t = Math.max(0, parseFloat(q.get("t")) || 0);
-      showToast(`测试播放：${slot.name}` + (t ? `（从 ${Math.floor(t / 60)} 分 ${Math.floor(t % 60)} 秒开始）` : ""), "info", 2000);
-      startPlay(slot, { test: true, seek: t });
+      const go = () => {
+        showToast(`测试播放：${slot.name}` + (t ? `（从 ${Math.floor(t / 60)} 分 ${Math.floor(t % 60)} 秒开始）` : ""), "info", 2000);
+        startPlay(slot, { test: true, seek: t });
+      };
+      /* 没填昵称：先填，填好的那一下再开始（点“确定”正好是手机允许出声音需要的那一下点击） */
+      if (nickReady()) go();
+      else if (window.JJQOnline && JJQOnline.whenReady) JJQOnline.whenReady(go);
     } else {
       showToast(`没有找到场次 "${want}"（可用：${VIEW.map((s) => s.id).join(" / ")}）`, "error", 4000);
     }
@@ -1716,6 +1737,10 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       if (isFinite(Number(cfg.countShowMax)) && Number(cfg.countShowMax) >= 0) COUNT_SHOW_MAX = Math.floor(Number(cfg.countShowMax)); /* 页面上写的数不超过多少才折着写（不写就是 0：不折，实际多少写多少） */
       readVersion(cfg);
       readSoundMode(cfg);
+      ONLINE_ON = cfg.online === true;
+      const o = new URLSearchParams(location.search).get("online");
+      if (o === "1") ONLINE_ON = true;
+      else if (o === "0") ONLINE_ON = false;
       rebuildView();
       initVideoBase(cfg);
       if (window.JJQOffline && !endedNow()) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
@@ -1724,6 +1749,8 @@ fetch(new Request("/config.json", { cache: "no-store" }))
   .catch(() => { /* 离线或缺失：使用默认 */ })
   .finally(() => {
     if (!VIEW.length) { readVersion(null); readSoundMode(null); rebuildView(); }
+    /* 在线名单（昵称）：先于启动叫起来 —— 没填昵称的话，下面 initApp 里的定时检查、?play= 都会先等一等 */
+    if (window.JJQOnline && JJQOnline.init) { try { JJQOnline.init({ on: ONLINE_ON && !isEnded }); } catch (e) { /* 忽略：当作没有这个功能 */ } }
     initApp();
   });
 
@@ -2072,6 +2099,7 @@ const SW_SAFE_TAIL_MS = 3 * 60 * 1000; /* 播完（连进场缓冲那 2 分钟�
 const SW_RELOAD_KEY = "jjq_swreload";  /* sessionStorage 里记着上一回为更新刷新的时刻 */
 function swSafeNow() {
   if (playing) return false;
+  if (window.JJQOnline && JJQOnline.prompting && JJQOnline.prompting()) return false; /* 正在填昵称：别把人家打的字刷没了 */
   const now = Date.now();
   if (now - pageLoadedAt < 15000) return false;
   try { if (now - (Number(sessionStorage.getItem(SW_RELOAD_KEY)) || 0) < 60000) return false; } catch (e) { /* 用不了 sessionStorage 就不管这条 */ }

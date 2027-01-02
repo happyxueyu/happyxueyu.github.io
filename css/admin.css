@@ -286,3 +286,14 @@ details.plan .admin-card { margin-top: 14px; }
   .now-grid { grid-template-columns: 1fr; }
   .admin-main { padding: 12px 12px 60px; }
 }
+
+/* ---------- 现在在线（昵称）：名字一个个小牌子，旁边的 ✕ 拉黑；下面一行是拉黑清单和加词 ---------- */
+#now-online { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 34px; }
+.ol-n { font-weight: 600; font-size: 15px; margin-right: 6px; }
+.ol-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-radius: 999px; background: rgba(34, 211, 238, 0.1); border: 1px solid rgba(34, 211, 238, 0.28); font-size: 14px; white-space: nowrap; }
+.ol-x { border: 0; background: transparent; color: #f87171; cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 50%; font-family: var(--font); }
+.ol-x:hover:not(:disabled) { color: #fca5a5; background: rgba(248, 113, 113, 0.15); }
+.ol-x:disabled { opacity: 0.4; cursor: default; }
+#online-foot { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; }
+#ol-word { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: rgba(255, 255, 255, 0.05); color: var(--text); font-family: var(--font); font-size: 12px; width: 130px; color-scheme: dark; }
+.mode-row input[type="checkbox"] { margin: 0 4px 0 0; }

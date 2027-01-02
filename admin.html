@@ -89,6 +89,17 @@
         <div class="now-foot muted" id="now-config"></div>
       </section>
 
+      <!-- 现在在线（昵称，2027-01-02 起）：播放页上填了昵称、最近 3 分钟还在报到的观众。名单是接收程序每分钟整理一次的（GET /online，不用口令）；
+           拉黑 / 解除要管理口令（“查询统计”那一页填过的那个）。程序在 js/stats.js 的 loadOnline -->
+      <section class="panel" id="sec-online">
+        <div class="panel-h">
+          <h2>现在在线（昵称） <span class="small muted">和上面的“正在观看”不是一回事：这里是填了昵称、最近 3 分钟还开着页面的人（锁屏听着的不算）</span></h2>
+          <span class="small muted" id="online-status">读取中…</span>
+        </div>
+        <div id="now-online"></div>
+        <div class="now-foot" id="online-foot"></div>
+      </section>
+
       <div class="row-2">
         <section class="panel" id="sec-day">
           <div class="panel-h"><h2>今日汇总</h2><span class="small muted" id="day-status">读取中…</span></div>
@@ -145,6 +156,12 @@
             <label class="radio-inline"><input type="radio" name="mode-input" value="video" checked>视频（原来的）</label>
             <label class="radio-inline"><input type="radio" name="mode-input" value="sound">声音＋页面画面（新方式）</label>
             <span class="small muted" id="mode-note"></span>
+          </div>
+          <!-- 在线名单（2027-01-02 起）：改的是清单最外面那一项 online。开着：播放页第一次打开要先填昵称、最下面显示谁在线；关了就整块没有、也不拦播放 -->
+          <div class="grace-row mode-row" id="online-row">
+            <label>在线名单</label>
+            <label class="radio-inline"><input type="checkbox" id="online-input">显示谁在线（昵称）</label>
+            <span class="small muted" id="online-note"></span>
           </div>
           <div id="session-list"></div>
           <button class="btn" id="btn-add">＋ 增加一场</button>

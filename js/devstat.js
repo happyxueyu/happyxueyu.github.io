@@ -4,6 +4,8 @@
    ------------------------------------------------------------
    只报设备类型（手机/平板/电脑、系统、浏览器、屏幕、网络类型）和播放情况这些计数，
    不含任何个人信息，也不取位置 —— "大致地区"是接收程序按访问来源判断的。
+   2027-01-02 起多带一样：观众自己在播放页上填的昵称（nm，见 js/online.js）——云端用它整理"现在在线名单"。
+   没在播（待机）的时候，填了昵称的每 2 分钟报一次（原来 10 分钟），云端 3 分钟收不到就算下线。
    任何一步出问题都不影响播放。
    ========================================================== */
 "use strict";
@@ -11,9 +13,11 @@ window.JJQDev = (function () {
   const ENDPOINT = "https://1577125717-d9et3wufdr.ap-guangzhou.tencentscf.com/report"; /* 接收程序（腾讯云云函数 jjq-stats 的“函数 URL”）的地址 */
   const VER = "v60";            /* 观众页面的版本号：后台页用它分辨谁是旧版 */
   const ID_KEY = "jjq_dev_id";  /* 这台设备的随机编号 */
+  const NICK_KEY = "jjq_nick";  /* 观众填的昵称（js/online.js 存的） */
   const TICK_MS = 30000;        /* 多久看一次"正在不在播" */
   const BEAT_EVERY = 2;         /* 在播时每看两次报一次（约 1 分钟） */
   const IDLE_EVERY = 20;        /* 没在播时每看二十次报一次（约 10 分钟） */
+  const IDLE_ONLINE_EVERY = 4;  /* 没在播、但填了昵称（要上在线名单）：每看四次报一次（约 2 分钟） */
   const WAIT_MS = 400;          /* 画面停了超过这么久，算一次卡顿 */
   const stub = { probe() { /* 地址没配好：什么都不做 */ } };
   const okUrl = /^https:\/\/[a-z0-9.-]+\.tencentscf\.com\//i.test(ENDPOINT) || /^http:\/\/127\.0\.0\.1:\d+\//.test(ENDPOINT); /* 后一种只在本机测试时用 */
@@ -37,6 +41,15 @@ window.JJQDev = (function () {
     if (!/^[0-9a-f]{16}$/.test(id)) { id = hex(8); localStorage.setItem(ID_KEY, id); }
   } catch (e) { /* 存不了编号：每次打开都算新设备 */ }
   if (!id) id = hex(8);
+
+  /* 昵称：js/online.js 存在 jjq_nick 里的（它已经清洗过、最多 8 个字）；这里只认不是空的。
+     先问 online.js（手机存不了东西的时候它记在自己那儿） */
+  function nick() {
+    try {
+      const v = window.JJQOnline && JJQOnline.name ? JJQOnline.name() : localStorage.getItem(NICK_KEY);
+      return typeof v === "string" && v.trim() ? v.trim().slice(0, 12) : "";
+    } catch (e) { return ""; }
+  }
 
   /* ---------- 设备类型（只看浏览器自己报上来的信息，不做更深的识别） ---------- */
   function deviceInfo() {
@@ -131,19 +144,22 @@ window.JJQDev = (function () {
 
   /* ---------- 上报（只管发，不等回音；发不出去就算了，不影响播放） ---------- */
   function send(action, force) {
-    if (typeof navigator.onLine === "boolean" && !navigator.onLine) return;
-    if (!force && Date.now() - lastSentAt < 10000) return;
+    if (typeof navigator.onLine === "boolean" && !navigator.onLine) return Promise.resolve(null);
+    if (!force && Date.now() - lastSentAt < 10000) return Promise.resolve(null);
     const payload = Object.assign({ id: id, pg: page, sq: seq, a: action, info: info, st: state(probeNow()) }, delta);
+    const nm = nick();
+    if (nm) payload.nm = nm;
     delta = freshDelta();
     seq += 1;
     lastSentAt = Date.now();
+    /* 回应交给调用方（改名的时候要看云端认不认：没认就是改的次数用完了）；发不出去回 null */
     try {
-      fetch(ENDPOINT, {
+      return fetch(ENDPOINT, {
         method: "POST", mode: "cors", cache: "no-store", keepalive: true,
         headers: { "Content-Type": "text/plain" }, /* 纯文本：浏览器不会先发"预检"请求 */
         body: JSON.stringify(payload),
-      }).then((r) => { if (r && r.body) r.body.cancel().catch(() => {}); }).catch(() => {});
-    } catch (e) { /* 忽略 */ }
+      }).then((r) => (r && r.ok && r.json ? r.json() : null)).catch(() => null);
+    } catch (e) { return Promise.resolve(null); }
   }
 
   function tick() {
@@ -152,8 +168,9 @@ window.JJQDev = (function () {
     const on = !!(p && p.playing && !p.paused);
     if (on && !document.hidden) delta.dPlay += TICK_MS / 1000; /* 看一眼在播：这半分钟算看了 */
     if (on !== wasPlaying) { wasPlaying = on; send(""); } /* 开始播 / 停下来：立刻报一次 */
-    /* 在播时每看两次报一次（约 1 分钟）；没在播时 10 分钟报一次就够；页面在后台又没在播：不报（切走时已经报过） */
-    else if (on ? ticks % BEAT_EVERY === 0 : (!document.hidden && ticks % IDLE_EVERY === 0)) send("");
+    /* 在播时每看两次报一次（约 1 分钟）；没在播时 10 分钟报一次就够，填了昵称（要上在线名单）的 2 分钟一次；
+       页面在后台又没在播：不报（切走时已经报过） */
+    else if (on ? ticks % BEAT_EVERY === 0 : (!document.hidden && ticks % (nick() ? IDLE_ONLINE_EVERY : IDLE_EVERY) === 0)) send("");
   }
 
   /* ---------- 记数：卡住/重连/切换线路/本机副本出错、首帧用时、画面等待 ---------- */
@@ -198,7 +215,11 @@ window.JJQDev = (function () {
   return {
     /* 播放器用它告诉这里"现在什么情况"：{ playing, paused, session, src } */
     probe(fn) { probeFn = typeof fn === "function" ? fn : null; },
+    /* 昵称填好或改了（js/online.js 叫的）：马上报一次，云端那份在线名单下一分钟就换过来。
+       回应（{ok, name, changed, left}）交回去：name 是云端最后认的名字（改的次数用完了它就不认新名字） */
+    rename() { return send("", true); },
     /* 诊断用 */
-    debug() { return { id: id, page: page, seq: seq, info: info, st: state(probeNow()), delta: delta }; },
+    debug() { return { id: id, page: page, seq: seq, nm: nick(), info: info, st: state(probeNow()), delta: delta }; },
+    endpoint: ENDPOINT,
   };
 })();

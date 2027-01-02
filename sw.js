@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v96";
+const CACHE = "jjq-toolbox-v97";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -21,6 +21,7 @@ const PRECACHE = [
   "./js/offline.js",
   "./js/report.js",
   "./js/devstat.js",
+  "./js/online.js",
   "./js/stats.js",
   "./js/admin.js",
   /* 个人音频播放器（audio.html）：页面、清单、样式、程序、图标、背景图；音频文件本身不在这里 */

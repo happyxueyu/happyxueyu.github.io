@@ -113,10 +113,31 @@
   <!-- 结束画面：首页 2027-01-01 起才用，这一页永远不显示（留着是为了和首页那份页面一模一样） -->
   <div id="ended"><div id="ended-text">本阶段测试已结束</div></div>
 
+  <!-- 在线名单（昵称）：最下面两行（上线/下线的提示；“我：张三 ✎”和“● 现在在线 N 人”）、点开以后的全部名字、第一次打开时填昵称的小框。
+       程序在 js/online.js；config.json 里 online: false 时整块不显示、也不拦播放 -->
+  <div id="online-bar" hidden>
+    <div id="ob-ticker" aria-live="polite"></div>
+    <div id="ob-row">
+      <button id="ob-me" type="button" title="改昵称">我：<b id="ob-name">—</b><span class="ob-pen"> ✎</span></button>
+      <button id="ob-count" type="button" title="看全部名字"><span class="ob-dot"></span>现在在线 <b id="ob-n">—</b> 人<span id="ob-names"></span></button>
+    </div>
+  </div>
+  <div id="ob-list" hidden></div>
+  <div id="nick-dialog" hidden>
+    <div class="nd-card">
+      <div class="nd-title" id="nd-title">欢迎</div>
+      <div class="nd-text" id="nd-text">请写下你的昵称（不用真名），让大家看到你。只填这一次，下次打开不用再填。</div>
+      <input id="nd-input" type="text" maxlength="8" placeholder="昵称" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      <div class="nd-err" id="nd-err"></div>
+      <button id="nd-ok" type="button">确定</button>
+    </div>
+  </div>
+
   <div id="toast-container"></div>
   <script src="/js/report.js"></script>
   <script src="/js/offline.js"></script>
   <script src="/js/devstat.js"></script>
+  <script src="/js/online.js"></script>
   <script src="/js/sound.js"></script>
   <script src="/js/app.js"></script>
 </body>

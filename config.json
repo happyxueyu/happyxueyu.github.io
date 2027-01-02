@@ -18,6 +18,7 @@
   ],
   "defaultVersion": "D",
   "soundMode": true,
+  "online": true,
   "schedule": [
     {
       "id": "am",

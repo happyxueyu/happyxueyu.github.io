@@ -26,6 +26,7 @@ const btnSave = document.getElementById("btn-save");
 const saveStatus = document.getElementById("save-status");
 const modeRow = document.getElementById("mode-row");
 const modeNote = document.getElementById("mode-note");
+const onlineInput = document.getElementById("online-input");   /* 在线名单（昵称）开关：清单最外面那一项 online */
 
 let token = "";
 let tokenOK = false;
@@ -107,7 +108,9 @@ async function loadConfig() {
     const cfg = await r.json();
     graceInput.value = cfg.graceMin || 15;
     rawTop = {};
-    Object.keys(cfg).forEach((k) => { if (k !== "graceMin" && k !== "schedule" && k !== "soundMode") rawTop[k] = cfg[k]; });
+    Object.keys(cfg).forEach((k) => { if (k !== "graceMin" && k !== "schedule" && k !== "soundMode" && k !== "online") rawTop[k] = cfg[k]; });
+    /* 在线名单：按清单里现在的 online（没写就是关） */
+    if (onlineInput) onlineInput.checked = cfg.online === true;
     /* 播放方式：只有清单里备好了新方式的场次才显示这一行；选中的按清单里现在的 soundMode */
     hasSound = (cfg.schedule || []).some((s) => s && typeof s.sound === "string" && s.sound);
     if (modeRow) {
@@ -199,6 +202,7 @@ btnSave.addEventListener("click", async () => {
 
   const cfg = { ...rawTop, graceMin: Math.max(1, Number(graceInput.value) || 15), schedule };
   if (hasSound) cfg.soundMode = modePicked() === "sound"; /* 清单里备好了新方式才写这一项；没备好就不写（页面照旧放视频） */
+  cfg.online = !!(onlineInput && onlineInput.checked);       /* 在线名单：开着才拦着填昵称、才显示谁在线 */
   const content = JSON.stringify(cfg, null, 2) + "\n";
 
   btnSave.disabled = true;
@@ -209,7 +213,7 @@ btnSave.addEventListener("click", async () => {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: "后台更新播放计划：" + schedule.map((s) => s.time + " " + s.name).join("；") + (hasSound ? "；播放方式：" + (modePicked() === "sound" ? "声音＋页面画面" : "视频") : ""),
+        message: "后台更新播放计划：" + schedule.map((s) => s.time + " " + s.name).join("；") + (hasSound ? "；播放方式：" + (modePicked() === "sound" ? "声音＋页面画面" : "视频") : "") + "；在线名单：" + (cfg.online ? "开" : "关"),
         content: btoa(unescape(encodeURIComponent(content))),
         sha: cur.sha,
       }),
