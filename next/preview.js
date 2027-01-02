@@ -15,13 +15,13 @@
   const stage = $("stage"), wrap = $("stage-wrap"), bgA = $("bgA"), bgB = $("bgB");
   const sub = $("sub"), num = $("num"), ssub = $("ssub"), snum = $("snum"), carrier = $("carrier");
   const stEl = $("st"), seekEl = $("seek"), startBtn = $("start"), unmuteBtn = $("unmute");
-  const V = "v1"; /* 清单、程序、样式换了就改它（手机上好取新的） */
+  const V = "v2"; /* 清单、程序、样式、照片换了就改它（手机上好取新的）。v2：2027-01-02 回向 5 张换成荷花实景图、最后一页的莲花换成图标上的花 */
 
   const SESSIONS = {
     am: { name: "早课", cues: "cues/am.json", mp4: "am.mp4", m4a: "" },
     pm: { name: "晚课", cues: "cues/pm.json", mp4: "pm.mp4", m4a: "pm.m4a" },
   };
-  const MAIN_BG = "img/main-bg.jpg";       /* 正文背景：音频页那张宽图本身（test-media/audio-bg.jpg 同一份文件拷过来：横向拉宽的菩萨、云海、顶上的字）；地址带号 ?v3 */
+  const MAIN_BG = "img/main-bg.jpg";       /* 正文背景：音频页那张宽图本身（test-media/audio-bg.jpg 同一份文件拷过来：横向拉宽的菩萨、云海、顶上的字）；地址带号 ?v4（v4：2027-01-02 右下角原来放二维码的那一块和周围融在一起了，fix_qr3.py） */
   const MAIN_ANIM = "img/main-anim.webp";  /* …上面盖的那层会动的：菩萨和云海一个像素不动，光的变化取原动图每一帧的（一亮一暗、顶上不截断、字和像不闪），见 make_anim_bg5.py；地址带号 ?v4。都放在 next/img 里好一起传到腾讯云 */
   /* ---------- 文件来源（声音、图片、对时清单）：腾讯云的存储在前（国内快），GitHub（本站）在后兜底，和正式播放页一个做法 ----------
      · 腾讯云上一个文件取不到、或者声音文件 25 秒读不到头 → 这台设备半小时内直接用 GitHub（记在本机 next_cosBadAt）。
@@ -129,7 +129,7 @@
     el.innerHTML = "";
     if (sc.img === "main") {
       el.className = "bg main";
-      el.style.backgroundImage = "url(" + url(MAIN_BG + "?v3") + ")";
+      el.style.backgroundImage = "url(" + url(MAIN_BG + "?v4") + ")";
       const a = document.createElement("img");
       a.className = "anim";
       a.alt = "";
@@ -292,7 +292,7 @@
     while (k > 0 && scenes[k].t > t) k -= 1;
     for (let j = 0; j < scenes.length; j++) {
       const sc = scenes[(k + j) % scenes.length];
-      if (sc.img === "main") { loadImg(MAIN_BG + "?v3"); loadImg(MAIN_ANIM + "?v4"); } else loadImg("img/" + sc.img + "?" + V);
+      if (sc.img === "main") { loadImg(MAIN_BG + "?v4"); loadImg(MAIN_ANIM + "?v4"); } else loadImg("img/" + sc.img + "?" + V);
       if (j === 0) { loadImg("img/lines." + (webp ? "webp" : "png") + "?" + V); loadImg("img/nums." + (webp ? "webp" : "png") + "?" + V); }
     }
   }

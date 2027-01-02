@@ -16,8 +16,8 @@ window.JJQSound = (function () {
   const wrap = $("player-wrap"), stage = $("snd-stage");
   if (!wrap || !stage) return null;
   const bgA = $("snd-bgA"), bgB = $("snd-bgB"), sub = $("snd-sub"), num = $("snd-num"), ssub = $("snd-ssub"), snum = $("snd-snum");
-  const V = "v1"; /* 对时清单、字的小图换了就改它（清单是每次都和线上核对的；小图走浏览器缓存，换了要换个号才拿得到新的） */
-  const MAIN_BG = "img/main-bg.jpg?v=3";       /* 正文背景：音频页那张宽图本身（横向拉宽的菩萨、云海、顶上的字） */
+  const V = "v2"; /* 清单、字的小图、片头回向片尾的照片换了就改它（清单是每次都和线上核对的；图走浏览器缓存，换了要换个号才拿得到新的）。v2：2027-01-02 回向 5 张换成荷花实景图、最后一页的莲花换成图标上的花 */
+  const MAIN_BG = "img/main-bg.jpg?v=4";       /* 正文背景：音频页那张宽图本身（横向拉宽的菩萨、云海、顶上的字）。v4：2027-01-02 右下角原来放二维码的那一块和周围融在一起了（fix_qr3.py） */
   const MAIN_ANIM = "img/main-anim.webp?v=4";  /* …上面盖的那层会动的：光的变化取原动图每一帧的（见 make_anim_bg5.py） */
   const FONTS = { noto: "NotoBlack", notobold: "NotoBold" };
   const MODES = ["orig", "noto", "notobold"];  /* 字的样子：orig = 和视频一模一样（透明小图）；其余 = 用字体写 */

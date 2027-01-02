@@ -1529,8 +1529,9 @@ function updateUI() {
   dateEl.textContent = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][now.getDay()]
     + ` · ${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`;
 
-  /* 场次列表：三场都显示，每行标出状态；下一场那行高亮（正在播的时候，下一场就是排在后面的那一场） */
-  const upcoming = nextSlotInfo().slot;
+  /* 场次列表：两场都显示，每行标出状态；待机时下一场那行高亮。正在播的时候不高亮任何一行（用户 2027-01-02 定的：
+     播放中标着“下一场”没有用，排在后面的那一场照常写“待播放”；这一场播完回到待机，再高亮下一场） */
+  const upcoming = playing ? null : nextSlotInfo().slot;
   for (const slot of VIEW) {
     const row = slotsEl.querySelector(`.slot[data-id="${slot.id}"]`);
     if (!row) continue;
