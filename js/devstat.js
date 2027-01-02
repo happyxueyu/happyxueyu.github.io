@@ -156,7 +156,7 @@ window.JJQDev = (function () {
     try {
       return fetch(ENDPOINT, {
         method: "POST", mode: "cors", cache: "no-store", keepalive: true,
-        headers: { "Content-Type": "text/plain" }, /* 纯文本：浏览器不会先发"预检"请求 */
+        headers: { "Content-Type": "text/plain; charset=utf-8" }, /* 纯文本：浏览器不会先发"预检"请求；写明 utf-8：QQ 浏览器、UC 这类不写就按 GBK 发，昵称到云端就成了乱码（2027-01-02 晚） */
         body: JSON.stringify(payload),
       }).then((r) => (r && r.ok && r.json ? r.json() : null)).catch(() => null);
     } catch (e) { return Promise.resolve(null); }

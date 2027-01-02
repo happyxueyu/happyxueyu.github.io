@@ -7,7 +7,7 @@
    ========================================================== */
 "use strict";
 
-const CACHE = "jjq-toolbox-v97";
+const CACHE = "jjq-toolbox-v98";
 const PRECACHE = [
   "./",
   "./index.html",

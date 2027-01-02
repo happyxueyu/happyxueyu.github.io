@@ -1744,6 +1744,18 @@ fetch(new Request("/config.json", { cache: "no-store" }))
       rebuildView();
       initVideoBase(cfg);
       if (window.JJQOffline && !endedNow()) JJQOffline.init(offlineConfig(cfg), offlineProbe, videoUrl, VIDEO_BASE.length); /* 视频预下载（config.json 里可整体关闭） */
+      /* 盯着清单里的 pageVer（用户 2027-01-02 晚上：“全部登入页面的都直接给他们刷新”）：以后把 config.json 里 pageVer 改一个数，
+         所有开着的页面 10 分钟内就自己刷新换新版——按 swSafeNow 的规矩来：正在播、开播前 15 分钟内、昵称框开着的时候不刷，等安全了再刷。
+         页面打开 / 刷新以后头 10 分钟不查：GitHub 的缓存要几分钟才换成新清单，查早了刷完拿到的还是旧清单、会来回刷。
+         注意只对已经换到这一版（或更新）的页面管用；更老的页面还是靠它们自己每半小时查一次离线缓存程序 */
+      let pageVer = Number(cfg.pageVer) || 0;
+      setInterval(() => {
+        if (document.hidden || swReloaded || swReloadPending || Date.now() - pageLoadedAt < 10 * 60 * 1000) return;
+        fetch(new Request("/config.json", { cache: "no-store" }))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((c) => { if (c && (Number(c.pageVer) || 0) !== pageVer) { pageVer = Number(c.pageVer) || 0; swReloadPending = true; swTryReload(); } })
+          .catch(() => {});
+      }, 5 * 60 * 1000);
     }
   })
   .catch(() => { /* 离线或缺失：使用默认 */ })

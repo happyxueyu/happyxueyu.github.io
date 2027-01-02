@@ -808,7 +808,7 @@
   async function apiPost(path, obj) {
     try {
       return await readJson(await fetch(API + path + (path.indexOf("?") >= 0 ? "&" : "?") + "k=" + encodeURIComponent(apiKey),
-        { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(obj) }));
+        { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: JSON.stringify(obj) })); /* 写明 utf-8：带中文的内容（拉黑名单）在有的浏览器里才不会按 GBK 发 */;
     } catch (e) { return { status: 0, ok: false, j: null }; }
   }
   /* 把终端明细按天拉下来存进数据库：过去的日子存过就不再拉，今天的一天更新一次 */

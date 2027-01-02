@@ -19,6 +19,7 @@
   "defaultVersion": "D",
   "soundMode": true,
   "online": true,
+  "pageVer": 1,
   "schedule": [
     {
       "id": "am",
