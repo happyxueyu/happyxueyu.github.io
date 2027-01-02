@@ -17,7 +17,7 @@
     ""
   ],
   "defaultVersion": "D",
-  "soundMode": false,
+  "soundMode": true,
   "schedule": [
     {
       "id": "am",
